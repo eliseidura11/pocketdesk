@@ -40,6 +40,7 @@ enum Catalog {
         DockApp(id: "notes", name: "Notițe", symbol: "note.text", color: hex(0xE8B923), url: nil, kind: .notes),
         DockApp(id: "about", name: "Ajutor", symbol: "questionmark.circle.fill", color: hex(0x33B28C), url: nil, kind: .about),
 
+
         // Foto, video, design
         DockApp(id: "photos", name: "Poze", symbol: "photo.on.rectangle.angled", color: hex(0xE85D8A), url: nil, kind: .photos, category: .creative),
         web("lightroom", "Lightroom", "camera.aperture", 0x1B6FA8, "https://lightroom.adobe.com", .creative),
@@ -47,6 +48,7 @@ enum Catalog {
         web("photoshop", "Photoshop", "wand.and.stars", 0x2C7BE5, "https://photoshop.adobe.com", .creative),
         web("figma", "Figma", "pencil.and.outline", 0x9959F2, "https://www.figma.com/files", .creative),
         web("canva", "Canva", "paintpalette.fill", 0x12B5C9, "https://www.canva.com", .creative),
+        DockApp(id: "wallpaper", name: "Fundal", symbol: "photo.artframe", color: hex(0x3FA7D6), url: nil, kind: .wallpaper, category: .creative),
 
         // Jocuri
         web("xbox", "Xbox", "gamecontroller.fill", 0x1E8E3E, "https://www.xbox.com/play", .games),
@@ -93,7 +95,7 @@ enum Catalog {
         DockApp(id: id, name: name, symbol: symbol, color: hex(color), url: URL(string: url), kind: .web, category: category)
     }
 
-    private static func hex(_ value: UInt32) -> Color {
+    static func hex(_ value: UInt32) -> Color {
         Color(red: Double((value >> 16) & 0xFF) / 255,
               green: Double((value >> 8) & 0xFF) / 255,
               blue: Double(value & 0xFF) / 255)
@@ -110,6 +112,8 @@ struct LaunchpadLayout {
     struct Header: Identifiable {
         let title: String
         let origin: CGPoint
+        /// Cardul din spatele categoriei.
+        let box: CGRect
         var id: String { title }
     }
 
@@ -128,14 +132,17 @@ struct LaunchpadLayout {
         for category in categories {
             let group = apps.filter { $0.category == category }
             guard !group.isEmpty else { continue }
-            headers.append(Header(title: category.rawValue, origin: CGPoint(x: left + 14, y: y)))
+            let height = CGFloat((group.count + columns - 1) / columns) * Self.cell.height
+            headers.append(Header(title: category.rawValue, origin: CGPoint(x: left + 14, y: y),
+                                  box: CGRect(x: left - 14, y: y - 14, width: CGFloat(columns) * Self.cell.width + 28,
+                                              height: Self.headerHeight + height + 14)))
             y += Self.headerHeight
             for (index, app) in group.enumerated() {
                 let origin = CGPoint(x: left + CGFloat(index % columns) * Self.cell.width,
                                      y: y + CGFloat(index / columns) * Self.cell.height)
                 items.append(Item(app: app, frame: CGRect(origin: origin, size: Self.cell)))
             }
-            y += CGFloat((group.count + columns - 1) / columns) * Self.cell.height + 12
+            y += height + 30
         }
         contentHeight = y
     }

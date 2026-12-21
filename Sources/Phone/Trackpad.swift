@@ -28,7 +28,7 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
     init(store: DesktopStore) {
         self.store = store
         super.init(frame: .zero)
-        backgroundColor = UIColor(white: 0.1, alpha: 1)
+        backgroundColor = .clear
         isMultipleTouchEnabled = true
         addHint()
 
@@ -62,7 +62,7 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         label.numberOfLines = 0
         label.textAlignment = .center
         label.font = .systemFont(ofSize: 13, weight: .medium)
-        label.textColor = UIColor(white: 1, alpha: 0.25)
+        label.textColor = UIColor(white: 1, alpha: 0.55)
         label.translatesAutoresizingMaskIntoConstraints = false
         label.isUserInteractionEnabled = false
         addSubview(label)

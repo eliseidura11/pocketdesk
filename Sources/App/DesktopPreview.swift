@@ -10,6 +10,7 @@ enum DesktopPreview {
         let size = CGSize(width: 1920, height: 1080)
         let store = DesktopStore.shared
         store.externalDisplayConnected(size: size)
+        if state == "phone" { return UIHostingController(rootView: PhoneControlView().environmentObject(store)) }
         run(state, store)
         let root = GeometryReader { geo in
             DesktopView()
@@ -22,7 +23,7 @@ enum DesktopPreview {
         .background(.black)
         let host = UIHostingController(rootView: root)
         Task {
-            try? await Task.sleep(for: .seconds(9))
+            try? await Task.sleep(for: .seconds(14))
             let view: UIView = host.view
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1300 / max(view.bounds.width, 1)
@@ -47,6 +48,14 @@ enum DesktopPreview {
         switch state {
         case "home":
             store.goHome()
+        case "wallpaper":
+            store.goHome()
+            store.openWallpaper()
+            if let frame = store.focusedWindow?.frame {
+                let tile = WallpaperStore.frame(2, width: frame.width)
+                store.pointer.position = CGPoint(x: frame.minX + tile.midX, y: frame.minY + Layout.titleBarHeight + tile.midY)
+                store.primaryClick()
+            }
         case "lichess":
             store.goHome()
             if let item = store.homeLayout.items.first(where: { $0.app.id == state }) {

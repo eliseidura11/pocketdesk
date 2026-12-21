@@ -47,14 +47,22 @@ final class PhonePrompts: NSObject {
         present(sheet) { finish(nil) }
     }
 
+    /// O singură imagine, direct din Poze.
+    func pickPhoto(completion: @escaping (URL?) -> Void) {
+        guard fileCompletion == nil else { return completion(nil) }
+        fileCompletion = { completion($0?.first) }
+        showPhotos(false, filter: .images)
+    }
+
     private func finish(_ urls: [URL]?) {
         let completion = fileCompletion
         fileCompletion = nil
         completion?(urls)
     }
 
-    private func showPhotos(_ multiple: Bool) {
+    private func showPhotos(_ multiple: Bool, filter: PHPickerFilter? = nil) {
         var configuration = PHPickerConfiguration()
+        configuration.filter = filter
         configuration.selectionLimit = multiple ? 0 : 1
         let picker = PHPickerViewController(configuration: configuration)
         picker.delegate = self

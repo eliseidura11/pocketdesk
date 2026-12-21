@@ -6,6 +6,7 @@ enum WindowKind: Equatable {
     case about
     case photos
     case remotePC
+    case wallpaper
     /// Nu e o fereastră: deschide grila cu toate aplicațiile.
     case launchpad
 }

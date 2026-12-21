@@ -95,7 +95,11 @@ final class GalleryModel: NSObject, ObservableObject, PHPhotoLibraryChangeObserv
         guard access == .granted else { return }
         if selected != nil {
             if p.y < Self.barHeight {
-                if p.x < 130 { select(nil) }
+                if p.x < 130 {
+                    select(nil)
+                } else if p.x > size.width - 200, let asset = selectedAsset, asset.mediaType == .image {
+                    WallpaperStore.shared.set(asset)
+                }
             } else if p.x < size.width * 0.2 {
                 step(-1)
             } else if p.x > size.width * 0.8 {
@@ -172,7 +176,7 @@ struct GalleryView: View {
                 }
             }
         }
-        .background(Color(white: 0.07))
+        .background(.black.opacity(0.25))
     }
 
     private func message(_ symbol: String, _ text: String) -> some View {
@@ -229,6 +233,12 @@ struct GalleryView: View {
                 if let date = asset.creationDate {
                     Text(date, format: .dateTime.day().month(.wide).year().hour().minute())
                 }
+                Spacer()
+                if asset.mediaType == .image {
+                    Label("Setează ca fundal", systemImage: "photo.artframe")
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.white.opacity(0.16), in: Capsule())
+                }
             }
             ZStack {
                 if asset.mediaType == .video {
@@ -262,7 +272,6 @@ struct GalleryView: View {
             .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: GalleryModel.barHeight)
-            .background(Color(white: 0.13))
     }
 }
 

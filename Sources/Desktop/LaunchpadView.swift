@@ -7,9 +7,15 @@ struct LaunchpadView: View {
     var body: some View {
         let layout = store.launchpadLayout
         ZStack(alignment: .topLeading) {
-            Rectangle().fill(.ultraThinMaterial)
-            Color.black.opacity(0.15)
+            // Fundalul estompat, ca în App Library.
+            Wallpaper().blur(radius: 60, opaque: true)
+            Color.black.opacity(0.18)
             ForEach(layout.headers) { header in
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(.white.opacity(0.14))
+                    .overlay(GlassEdge(shape: RoundedRectangle(cornerRadius: 28, style: .continuous)))
+                    .frame(width: header.box.width, height: header.box.height)
+                    .offset(x: header.box.minX, y: header.box.minY - store.launchpadScroll)
                 Text(header.title)
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(.white.opacity(0.8))

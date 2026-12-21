@@ -14,7 +14,9 @@ struct PhoneControlView: View {
                 addressBar
                 toolbar
                 TrackpadSurface()
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
+                    .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 34, style: .continuous))
+                    .overlay(GlassEdge(shape: RoundedRectangle(cornerRadius: 34, style: .continuous)))
                 speedSlider
             } else {
                 notConnected
@@ -23,7 +25,13 @@ struct PhoneControlView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color.black.ignoresSafeArea())
+        .background {
+            // Același fundal ca pe monitor, estompat.
+            Wallpaper()
+                .blur(radius: 40, opaque: true)
+                .overlay(.black.opacity(0.25))
+                .ignoresSafeArea()
+        }
         .background(
             KeyCaptureRepresentable(isActive: $keyboardOn,
                                     onInsert: { store.type($0) },
@@ -44,21 +52,29 @@ struct PhoneControlView: View {
     private var header: some View {
         HStack {
             Text("PocketDesk")
-                .font(.system(size: 22, weight: .bold))
+                .font(.system(size: 28, weight: .bold))
             Spacer()
+            if store.isExternalConnected {
+                Button { store.openWallpaper() } label: {
+                    Image(systemName: "photo.artframe").font(.system(size: 15, weight: .semibold)).frame(width: 34, height: 34)
+                }
+                .buttonStyle(.plain)
+                .glass(Circle(), interactive: true)
+                .accessibilityLabel("Schimbă fundalul")
+            }
             HStack(spacing: 6) {
                 Circle()
                     .fill(store.isExternalConnected ? Color.green : Color.gray)
                     .frame(width: 8, height: 8)
                 Text(store.isExternalConnected
-                     ? "Monitor · \(Int(store.screenSize.width))×\(Int(store.screenSize.height))"
+                     ? "Monitor · \(String(Int(store.screenSize.width)))×\(String(Int(store.screenSize.height)))"
                      : "Fără monitor")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(Color(white: 0.12), in: Capsule())
+            .glass(Capsule())
         }
     }
 
@@ -77,8 +93,9 @@ struct PhoneControlView: View {
                     addressFocused = false
                 }
         }
-        .padding(12)
-        .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .glass(Capsule())
     }
 
     private var toolbar: some View {
@@ -100,11 +117,11 @@ struct PhoneControlView: View {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .semibold))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(highlighted ? Color.accentColor.opacity(0.35) : Color(white: 0.12),
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(height: 46)
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .glass(Capsule(), interactive: true, tint: highlighted ? .accentColor.opacity(0.6) : nil)
         .accessibilityLabel(label)
     }
 
