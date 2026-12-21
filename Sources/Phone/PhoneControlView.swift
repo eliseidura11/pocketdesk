@@ -1,0 +1,132 @@
+import SwiftUI
+
+/// Ce vezi pe iPhone: bara de adrese, butoane și trackpad-ul.
+struct PhoneControlView: View {
+    @EnvironmentObject var store: DesktopStore
+    @State private var address = ""
+    @State private var keyboardOn = false
+    @FocusState private var addressFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 12) {
+            header
+            if store.isExternalConnected {
+                addressBar
+                toolbar
+                TrackpadSurface()
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                speedSlider
+            } else {
+                notConnected
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Color.black.ignoresSafeArea())
+        .background(
+            KeyCaptureRepresentable(isActive: $keyboardOn,
+                                    onInsert: { store.type($0) },
+                                    onDelete: { store.backspace() })
+                .frame(width: 1, height: 1)
+                .opacity(0.01)
+        )
+        .preferredColorScheme(.dark)
+        .onChange(of: addressFocused) { _, focused in
+            if focused { keyboardOn = false }
+        }
+        .onChange(of: store.isExternalConnected) { _, connected in
+            if !connected { keyboardOn = false }
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            Text("PocketDesk")
+                .font(.system(size: 22, weight: .bold))
+            Spacer()
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(store.isExternalConnected ? Color.green : Color.gray)
+                    .frame(width: 8, height: 8)
+                Text(store.isExternalConnected
+                     ? "Monitor · \(Int(store.screenSize.width))×\(Int(store.screenSize.height))"
+                     : "Fără monitor")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color(white: 0.12), in: Capsule())
+        }
+    }
+
+    private var addressBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Caută sau scrie o adresă", text: $address)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.webSearch)
+                .submitLabel(.go)
+                .focused($addressFocused)
+                .onSubmit {
+                    store.openAddress(address)
+                    address = ""
+                    addressFocused = false
+                }
+        }
+        .padding(12)
+        .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 8) {
+            toolButton("chevron.left") { store.goBack() }
+            toolButton("arrow.clockwise") { store.reload() }
+            toolButton("plus.square.on.square") { store.newBrowserWindow() }
+            toolButton(keyboardOn ? "keyboard.chevron.compact.down" : "keyboard", highlighted: keyboardOn) {
+                addressFocused = false
+                keyboardOn.toggle()
+            }
+        }
+    }
+
+    private func toolButton(_ symbol: String, highlighted: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(highlighted ? Color.accentColor.opacity(0.35) : Color(white: 0.12),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var speedSlider: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "tortoise.fill").foregroundStyle(.secondary)
+            Slider(value: $store.sensitivity, in: 1...4)
+            Image(systemName: "hare.fill").foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private var notConnected: some View {
+        VStack(spacing: 16) {
+            Spacer()
+            Image(systemName: "display")
+                .font(.system(size: 56, weight: .light))
+                .foregroundStyle(.secondary)
+            Text("Conectează un monitor")
+                .font(.system(size: 20, weight: .semibold))
+            Text("Folosește un cablu USB-C către HDMI sau DisplayPort, ori AirPlay (Oglindire ecran). Desktopul apare pe monitor, iar telefonul devine trackpad.")
+                .font(.system(size: 15))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Spacer()
+        }
+        .padding(.horizontal, 12)
+    }
+}

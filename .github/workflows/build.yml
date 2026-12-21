@@ -1,0 +1,45 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    # Mac cu Xcode 27 găzduit de GitHub (SDK iOS 27 e necesar pentru API-ul de display extern).
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalează XcodeGen
+        run: brew install xcodegen
+
+      - name: Generează proiectul Xcode
+        run: xcodegen generate
+
+      - name: Compilează (fără semnătură)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project PocketDesk.xcodeproj \
+            -scheme PocketDesk \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Împachetează IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/PocketDesk.app Payload/
+          zip -qry PocketDesk-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PocketDesk-unsigned-ipa
+          path: PocketDesk-unsigned.ipa
