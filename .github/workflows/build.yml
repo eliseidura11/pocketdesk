@@ -37,6 +37,10 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/PocketDesk.app Payload/
+          # Semnătură ad-hoc: tool-urile de sideload o înlocuiesc cu cea a Apple ID-ului tău,
+          # dar unele refuză un bundle fără nicio semnătură.
+          codesign --force --deep --sign - --timestamp=none Payload/PocketDesk.app
+          codesign --verify --verbose Payload/PocketDesk.app
           zip -qry PocketDesk-unsigned.ipa Payload
 
       - uses: actions/upload-artifact@v4
