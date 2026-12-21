@@ -3,18 +3,12 @@ on:
   push:
     branches: [preview-check]
 jobs:
-  mac:
-    runs-on: xcode-27
-    timeout-minutes: 10
+  icons:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen && xcodegen generate
       - run: |
-          set -o pipefail
-          xcodebuild -project PocketDesk.xcodeproj -scheme PocketDesk -configuration Debug -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- build | grep -E "error:|BUILD"
-      - run: |
-          APP=$(find build/Build/Products -name PocketDesk.app | head -1)
-          for s in launchpad games premiere photos chess about; do
-            perl -e 'alarm shift; exec @ARGV' 45 "$APP/Contents/MacOS/PocketDesk" -desktopPreview $s >/tmp/$s.log 2>&1 || (echo "FAIL $s"; tail -5 /tmp/$s.log)
-            echo "IMG $s"; [ -f /tmp/$s.jpg ] && base64 -b 3000 -i /tmp/$s.jpg | sed "s/^/B64 $s /"
-          done; true
+          B=com.microsoft.Office.Outlook,com.microsoft.skype.teams,com.google.Gmail,notion.id,com.anthropic.claude,com.github.stormbreaker.prod,com.adobe.lrmobilephone,com.adobe.lrmobile,com.adobe.PSMobile,com.figma.FigmaMirror,com.canva.canvaeditor,com.microsoft.smartglass,com.moonlight-stream.Moonlight,org.lichess.mobileV2,com.google.ios.youtube,tv.twitch,net.whatsapp.WhatsApp,com.burbn.instagram,com.linkedin.LinkedIn,com.google.Maps
+          curl -s "https://itunes.apple.com/lookup?bundleId=$B&country=us" | jq -r '.results[]|"ICON \(.bundleId) | \(.trackName) | \(.sellerName) | \(.artworkUrl512)"'
+          for q in "adobe premiere" "adobe photoshop" "adobe lightroom" "xbox" "lichess" "moonlight game streaming" "geforce now" "poki"; do echo "Q $q"; curl -s -G --data-urlencode "term=$q" "https://itunes.apple.com/search?entity=software&country=us&limit=4" | jq -r '.results[]|"SEARCH \(.bundleId) | \(.trackName) | \(.sellerName)"'; done
+          for u in https://play.geforcenow.com https://poki.com https://lichess.org; do echo "SITE $u"; curl -sL -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/26.0 Safari/605.1.15" $u | grep -oiE '<link[^>]*icon[^>]*>' | head -5; curl -sIL $u/apple-touch-icon.png | grep -iE "^HTTP|content-type" | tail -2; done
