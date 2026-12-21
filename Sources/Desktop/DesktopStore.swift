@@ -87,19 +87,101 @@ final class DesktopStore: ObservableObject {
 
     var allApps: [DockApp] { Catalog.apps + storeApps.map { Catalog.app(for: $0) } + pinned.map { Catalog.app(for: $0) } }
 
+    // MARK: - Așezarea iconițelor
+
+    enum DropTarget: Equatable { case dock(Int), home(Int) }
+    struct IconDrag: Equatable {
+        let id: String
+        var target: DropTarget?
+    }
+
+    /// Iconița trasă acum și locul în care ar ajunge.
+    @Published private(set) var iconDrag: IconDrag?
+
+    var draggedApp: DockApp? { iconDrag.flatMap { drag in allApps.first { $0.id == drag.id } } }
+
+    /// Iconițele fixate în Dock; în timpul tragerii, exact cum ar rămâne după eliberare.
+    var pinnedDock: [DockApp] {
+        var ids = prefs.values.dock
+        if let iconDrag {
+            ids.removeAll { $0 == iconDrag.id }
+            if case .dock(let index) = iconDrag.target { ids.insert(iconDrag.id, at: min(index, ids.count)) }
+        }
+        let apps = Dictionary(allApps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return ids.compactMap { apps[$0] }
+    }
+
     /// Pictogramele fixe, plus aplicațiile deschise care nu sunt fixate.
     var dockApps: [DockApp] {
-        var result = Catalog.dockIDs.compactMap { Catalog.app($0) }
+        var result = pinnedDock
         var seen = Set(result.map(\.id))
+        if let iconDrag { seen.insert(iconDrag.id) }
         for window in windows where seen.insert(window.appID).inserted {
             if let app = openApps[window.appID] { result.append(app) }
         }
         return result + [Catalog.launchpad]
     }
 
+    private var dockLimit: Int { max(4, Int((screenSize.width - 80) / (Layout.dockIcon + Layout.dockSpacing)) - 2) }
+
+    private func homeLayout(_ apps: [DockApp], _ placed: [String: Int]) -> HomeLayout {
+        HomeLayout(apps: apps, placed: placed, top: widgetLayout.bottom + 34, iconSize: prefs.values.iconSize, screen: screenSize)
+    }
+
     var homeLayout: HomeLayout {
-        HomeLayout(apps: allApps.filter { !Catalog.dockIDs.contains($0.id) }, top: widgetLayout.bottom + 34,
-                   iconSize: prefs.values.iconSize, screen: screenSize)
+        let docked = Set(pinnedDock.map(\.id))
+        let apps = allApps.filter { !docked.contains($0.id) }
+        guard let iconDrag else { return homeLayout(apps, prefs.values.home) }
+        let others = apps.filter { $0.id != iconDrag.id }
+        let base = homeLayout(others, prefs.values.home)
+        guard case .home(let slot) = iconDrag.target else { return base }
+        return homeLayout(apps, HomeLayout.insert(iconDrag.id, at: slot, into: base.slots, capacity: base.capacity))
+    }
+
+    private func dropTarget(for id: String, at p: CGPoint) -> DropTarget? {
+        let others = prefs.values.dock.filter { $0 != id }
+        let running = dockApps.count - pinnedDock.count
+        let dock = Layout.dockFrame(count: others.count + 1 + running, screen: screenSize)
+        if dock.insetBy(dx: -30, dy: -22).contains(p) {
+            guard others.count < dockLimit else { return nil }
+            let step = Layout.dockIcon + Layout.dockSpacing
+            let index = Int(((p.x - dock.minX - Layout.dockPadding + Layout.dockSpacing / 2) / step).rounded(.down))
+            return .dock(min(max(index, 0), others.count))
+        }
+        return homeLayout([], [:]).slot(at: p).map { .home($0) }
+    }
+
+    private func finishIconDrag() {
+        guard let drag = iconDrag else { return }
+        let dock = pinnedDock.map(\.id), slots = homeLayout.slots
+        iconDrag = nil
+        guard let target = drag.target else {
+            let bar = Layout.dockFrame(count: dockApps.count, screen: screenSize).insetBy(dx: -30, dy: -22)
+            if bar.contains(cursor) { notify("Dock-ul e plin. Scoate întâi o iconiță.") }
+            return
+        }
+        prefs.update {
+            $0.dock = dock
+            if case .home = target { $0.home = slots } else { $0.home[drag.id] = nil }
+        }
+    }
+
+    private func setDocked(_ id: String, _ docked: Bool) {
+        guard !docked || prefs.values.dock.count < dockLimit else { return notify("Dock-ul e plin. Scoate întâi o iconiță.") }
+        prefs.update {
+            $0.dock.removeAll { $0 == id }
+            if docked {
+                $0.dock.append(id)
+                $0.home[id] = nil
+            }
+        }
+    }
+
+    private func resetIcons() {
+        prefs.update {
+            $0.home = [:]
+            $0.dock = PrefValues().dock
+        }
     }
 
     var widgetLayout: WidgetLayout { WidgetLayout(ids: prefs.values.widgets, screen: screenSize) }
@@ -169,6 +251,7 @@ final class DesktopStore: ObservableObject {
         case resize(UUID)
         case web(UUID)
         case widget(String)
+        case icon(String)
     }
     private var drag: DragMode = .none
     private var dragDistance: CGFloat = 0
@@ -407,6 +490,12 @@ final class DesktopStore: ObservableObject {
             let open = windows.filter { $0.appID == app.id }
             var items = [MenuItem(title: "Deschide", symbol: "arrow.up.forward.app") { self.activate(app: app) }]
             if app.kind == .web { items.append(MenuItem(title: "Fereastră nouă", symbol: "plus.square.on.square") { self.open(app: app) }) }
+            if allApps.contains(where: { $0.id == app.id }) {
+                let docked = prefs.values.dock.contains(app.id)
+                items.append(MenuItem(title: docked ? "Scoate din Dock" : "Păstrează în Dock", symbol: docked ? "minus.circle" : "dock.rectangle") {
+                    self.setDocked(app.id, !docked)
+                })
+            }
             if !open.isEmpty {
                 items.append(MenuItem(title: "Închide", symbol: "xmark", isDestructive: true) { open.forEach { self.close($0.id) } })
             }
@@ -426,7 +515,8 @@ final class DesktopStore: ObservableObject {
 
     private func showHomeMenu(at p: CGPoint) {
         if let item = homeLayout.items.first(where: { $0.frame.contains(p) }) {
-            var items = [MenuItem(title: "Deschide", symbol: "arrow.up.forward.app") { self.activate(app: item.app) }]
+            var items = [MenuItem(title: "Deschide", symbol: "arrow.up.forward.app") { self.activate(app: item.app) },
+                         MenuItem(title: "Adaugă în Dock", symbol: "dock.rectangle") { self.setDocked(item.app.id, true) }]
             if let app = storeApps.first(where: { "store:\($0.id)" == item.app.id }) {
                 items.append(MenuItem(title: "Elimină de pe ecran", symbol: "minus.circle", isDestructive: true) { self.removeStoreApp(app.id) })
             } else if let site = pinned.first(where: { $0.id == item.app.id }) {
@@ -444,6 +534,7 @@ final class DesktopStore: ObservableObject {
             MenuItem(title: "Schimbă fundalul", symbol: "photo.artframe") { self.openSystem("wallpaper") },
             MenuItem(title: "Adaugă widget-uri", symbol: "square.grid.2x2") { self.openSystem("widgets") },
             MenuItem(title: "Adaugă aplicații", symbol: "plus.app") { self.openSystem("store") },
+            MenuItem(title: "Aranjează iconițele automat", symbol: "square.grid.3x3") { self.resetIcons() },
             MenuItem(title: "Setări", symbol: "gearshape") { self.openSystem("settings") },
         ])
     }
@@ -533,9 +624,23 @@ final class DesktopStore: ObservableObject {
         dragDistance = 0
         drag = .none
         let p = cursor
-        guard launchpad == nil, menu == nil, searchText == nil, p.y >= Layout.menuBarHeight || isFullscreen else { return }
+        guard menu == nil, searchText == nil else { return }
+        if !isFullscreen, let index = dockApps.indices.first(where: {
+            Layout.dockItemFrame(index: $0, count: dockApps.count, screen: screenSize).contains(p)
+        }) {
+            let id = dockApps[index].id
+            if allApps.contains(where: { $0.id == id }) { drag = .icon(id) }
+            return
+        }
+        if launchpad != nil {
+            let content = CGPoint(x: p.x, y: p.y + launchpadScroll)
+            if let item = launchpadLayout.items.first(where: { $0.frame.contains(content) }) { drag = .icon(item.app.id) }
+            return
+        }
+        guard p.y >= Layout.menuBarHeight || isFullscreen else { return }
         guard let window = topWindow(at: p) else {
             if let widget = widgetLayout.items.first(where: { $0.frame.contains(p) }) { drag = .widget(widget.id) }
+            if let item = homeLayout.items.first(where: { $0.frame.contains(p) }) { drag = .icon(item.app.id) }
             return
         }
         focus(window.id)
@@ -580,6 +685,12 @@ final class DesktopStore: ObservableObject {
             }
         case .web(let id):
             webDrag(.move, id)
+        case .icon(let id):
+            guard dragDistance > 6 else { return }
+            // Trasă din bibliotecă, iconița ajunge pe ecranul principal.
+            launchpad = nil
+            let next = IconDrag(id: id, target: dropTarget(for: id, at: cursor))
+            if next != iconDrag { iconDrag = next }
         case .widget(let id):
             guard dragDistance > 6 else { return }
             draggedWidget = id
@@ -613,6 +724,8 @@ final class DesktopStore: ObservableObject {
                     $0.frame = frame
                 }
             }
+        case .icon:
+            finishIconDrag()
         case .none, .resize, .widget:
             break
         }

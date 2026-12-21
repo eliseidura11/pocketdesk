@@ -20,6 +20,10 @@ struct PrefValues: Codable, Equatable {
     var city = "București"
     var latitude = 44.43
     var longitude = 26.10
+    /// Iconițele fixate în Dock, în ordine.
+    var dock = ["browser", "photos", "outlook", "teams", "lightroom", "vscode", "youtube", "files", "settings"]
+    /// Locul din grilă al fiecărei iconițe așezate de utilizator.
+    var home: [String: Int] = [:]
 }
 
 @MainActor
