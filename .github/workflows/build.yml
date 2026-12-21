@@ -15,9 +15,9 @@ jobs:
       - run: |
           APP=$(find build/Build/Products -name PocketDesk.app | head -1)
           defaults write com.apple.universalaccess reduceTransparency -bool false; sudo defaults write /Users/runner/Library/Preferences/com.apple.universalaccess reduceTransparency -bool false; sudo chown runner ~/Library/Preferences/com.apple.universalaccess.plist; killall cfprefsd Dock; sleep 3
-          for s in home vscode; do
+          for s in home settings snap search scale full files store widgets; do
             "$APP/Contents/MacOS/PocketDesk" -desktopPreview $s >/tmp/$s.log 2>&1 &
-            P=$!; sleep 22; defaults read com.apple.universalaccess reduceTransparency; screencapture -x /tmp/$s.png; kill $P; sleep 1
+            P=$!; sleep 9; defaults read com.apple.universalaccess reduceTransparency; screencapture -x /tmp/$s.png; kill $P; sleep 1
             sips -Z 1500 -s format jpeg -s formatOptions 60 /tmp/$s.png --out /tmp/$s.jpg >/dev/null
             echo "IMG $s"; base64 -b 3000 -i /tmp/$s.jpg | sed "s/^/B64 $s /"
           done; true

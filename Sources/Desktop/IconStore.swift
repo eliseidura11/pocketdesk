@@ -20,7 +20,7 @@ final class IconStore: ObservableObject {
     func load(_ apps: [DockApp]) {
         // Aplicațiile proprii (Poze, Notițe...) nu au iconiță de descărcat.
         var stale: [DockApp] = []
-        for app in apps where !loading.contains(app.id) && (Catalog.bundleIDs[app.id] != nil || app.url != nil) {
+        for app in apps where !loading.contains(app.id) && (Catalog.bundleIDs[app.id] != nil || app.url != nil || app.iconURL != nil) {
             let file = file(app.id)
             if images[app.id] == nil, let data = try? Data(contentsOf: file) { images[app.id] = UIImage(data: data) }
             let saved = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
@@ -33,7 +33,7 @@ final class IconStore: ObservableObject {
             await withTaskGroup(of: (String, Data?).self) { group in
                 for app in stale {
                     let id = app.id, page = Catalog.iconPages[app.id] ?? app.url
-                    let store = Catalog.bundleIDs[id].flatMap { artwork[$0] }
+                    let store = app.iconURL ?? Catalog.bundleIDs[id].flatMap { artwork[$0] }
                     group.addTask {
                         if let store, let data = await Self.imageData(store) { return (id, data) }
                         guard let page else { return (id, nil) }

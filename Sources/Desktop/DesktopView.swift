@@ -3,15 +3,29 @@ import SwiftUI
 /// Desktopul desenat pe monitorul extern.
 struct DesktopView: View {
     @EnvironmentObject var store: DesktopStore
+    @ObservedObject private var prefs = Preferences.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
+            let scale = prefs.values.scale
+            let size = CGSize(width: geo.size.width / scale, height: geo.size.height / scale)
             ZStack(alignment: .topLeading) {
                 Wallpaper()
-                    .frame(width: geo.size.width, height: geo.size.height)
+                    .frame(width: size.width, height: size.height)
 
+                WidgetsView()
                 HomeScreenView(pointer: store.pointer)
+
+                if let zone = store.snapPreview {
+                    RoundedRectangle(cornerRadius: Layout.windowCorner, style: .continuous)
+                        .fill(.white.opacity(0.16))
+                        .overlay(RoundedRectangle(cornerRadius: Layout.windowCorner, style: .continuous).strokeBorder(.white.opacity(0.5), lineWidth: 2))
+                        .frame(width: zone.width, height: zone.height)
+                        .offset(x: zone.minX, y: zone.minY)
+                        .zIndex(999_999_998)
+                        .transition(.opacity)
+                }
 
                 // Ordinea în listă rămâne stabilă; zIndex decide ce e deasupra.
                 // Așa WKWebView-urile nu sunt recreate când schimbi fereastra activă.
@@ -25,27 +39,54 @@ struct DesktopView: View {
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.86).combined(with: .opacity))
                         .animation(.spring(response: 0.36, dampingFraction: 1), value: window.isMinimized)
                         .animation(.spring(response: 0.36, dampingFraction: 1), value: window.restoreFrame)
+                        .animation(.spring(response: 0.36, dampingFraction: 1), value: window.isFullscreen)
                 }
 
                 if store.launchpad != nil {
                     LaunchpadView(pointer: store.pointer)
-                        .frame(width: geo.size.width, height: geo.size.height)
+                        .frame(width: size.width, height: size.height)
                         .clipped()
                         .zIndex(999_999_999)
                         .transition(.opacity)
                 }
 
-                StatusBarView()
-                    .frame(width: geo.size.width, height: Layout.menuBarHeight)
-                    .zIndex(1_000_000_000)
+                if !store.isFullscreen {
+                    StatusBarView()
+                        .frame(width: size.width, height: Layout.menuBarHeight)
+                        .zIndex(1_000_000_000)
 
-                DockView(pointer: store.pointer, screen: geo.size)
-                    .zIndex(1_000_000_001)
+                    DockView(pointer: store.pointer, screen: size)
+                        .zIndex(1_000_000_001)
+                }
+
+                if let text = store.searchText {
+                    SearchOverlay(text: text).zIndex(1_000_000_002)
+                }
+                if let menu = store.menu {
+                    MenuOverlay(menu: menu, pointer: store.pointer).zIndex(1_000_000_003)
+                }
+                if let toast = store.toast {
+                    ToastView(text: toast).zIndex(1_000_000_004)
+                }
+
+                // Întunecarea și tonul cald din Setări.
+                Color.orange.opacity(prefs.values.warmth * 0.24)
+                    .overlay(Color.black.opacity(prefs.values.dim))
+                    .allowsHitTesting(false)
+                    .zIndex(1_000_000_005)
 
                 CursorLayer(pointer: store.pointer)
-                    .zIndex(1_000_000_002)
+                    .zIndex(1_000_000_006)
             }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .scaleEffect(scale, anchor: .topLeading)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .tint(prefs.accentColor)
+            .animation(.easeOut(duration: 0.16), value: store.menu?.items.first?.id)
+            .animation(.easeOut(duration: 0.16), value: store.searchText == nil)
+            .animation(.easeOut(duration: 0.16), value: store.snapPreview)
+            .animation(.spring(response: 0.36, dampingFraction: 1), value: store.toast)
+            .animation(.easeOut(duration: 0.2), value: store.isFullscreen)
             .animation(.spring(response: 0.36, dampingFraction: 1), value: store.windows.count)
             .animation(.easeOut(duration: 0.18), value: store.launchpad)
             .onAppear { store.updateScreenSize(geo.size) }
@@ -65,7 +106,7 @@ struct DesktopWindowView: View {
     let isFocused: Bool
 
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Layout.windowCorner, style: .continuous)
+        RoundedRectangle(cornerRadius: window.isFullscreen ? 0 : Layout.windowCorner, style: .continuous)
     }
 
     var body: some View {
@@ -78,7 +119,7 @@ struct DesktopWindowView: View {
             // Fereastra e material translucid; sticla rămâne pentru Dock și butoane.
             ZStack {
                 Rectangle().fill(.ultraThinMaterial)
-                Color.black.opacity(isFocused ? 0.12 : 0.24)
+                Color.black.opacity((isFocused ? 0.75 : 0.85) - Preferences.shared.values.glass * 0.65)
             }
         }
         .clipShape(shape)
@@ -112,9 +153,9 @@ struct DesktopWindowView: View {
     @ViewBuilder
     private var content: some View {
         switch window.kind {
-        case .web:
+        case .web, .system:
             if let web = store.webView(for: window.id) {
-                WebViewHost(webView: web)
+                WebViewHost(webView: web, scale: Preferences.shared.values.scale)
             } else {
                 Color.black
             }
@@ -128,7 +169,7 @@ struct DesktopWindowView: View {
             RemotePCContent()
         case .wallpaper:
             WallpaperPicker()
-        case .launchpad:
+        case .launchpad, .storeApp:
             EmptyView()
         }
     }
@@ -140,7 +181,7 @@ struct DesktopWindowView: View {
             .stroke(.white.opacity(0.6), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
             .frame(width: 30, height: 30)
             .padding(5)
-            .opacity(isFocused ? 1 : 0)
+            .opacity(isFocused && !window.isFullscreen ? 1 : 0)
     }
 
     private func lightColor(_ index: Int) -> Color {
@@ -159,7 +200,7 @@ struct NotesContent: View {
 
     var body: some View {
         ScrollView {
-            Text(text + (showCaret ? "▍" : ""))
+            Text(text.isEmpty && !showCaret ? "Scrie o notiță" : text + (showCaret ? "▍" : ""))
                 .font(.system(size: 17))
                 .foregroundStyle(Color(white: 0.92))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -181,9 +222,10 @@ struct AboutContent: View {
         Tip(symbol: "hand.tap", text: "Atinge: click"),
         Tip(symbol: "arrow.up.and.down", text: "Două degete: scroll"),
         Tip(symbol: "hand.draw", text: "Ține apăsat și trage: mută fereastra din bara de titlu, redimensionează din colț sau trage slidere în pagini"),
-        Tip(symbol: "square.grid.3x3.fill", text: "Ultima pictogramă din Dock: biblioteca cu toate aplicațiile"),
+        Tip(symbol: "cursorarrow.click.2", text: "Atinge cu două degete: click dreapta"),
+        Tip(symbol: "rectangle.split.2x1", text: "Trage o fereastră în marginea ecranului ca să o lipești"),
+        Tip(symbol: "gearshape", text: "Setări: ecran, sunet, conexiune, widget-uri și scurtături"),
         Tip(symbol: "pin", text: "Butonul cu pioneză de pe telefon adaugă pagina curentă la aplicații"),
-        Tip(symbol: "photo.artframe", text: "Aplicația Fundal schimbă imaginea din spate; merge și cu o poză din galerie"),
         Tip(symbol: "keyboard", text: "Butonul de tastatură de pe telefon (merge și cu o tastatură Bluetooth)"),
         Tip(symbol: "globe", text: "Scrie o adresă sau o căutare în bara de sus de pe telefon"),
     ]
@@ -215,7 +257,7 @@ struct HomeScreenView: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(store.homeLayout.items) { item in
-                LabeledIcon(app: item.app, size: HomeLayout.icon, hovered: item.frame.contains(pointer.position))
+                LabeledIcon(app: item.app, size: Preferences.shared.values.iconSize, showsLabel: Preferences.shared.values.labels, hovered: item.frame.contains(pointer.position))
                     .frame(width: item.frame.width, height: item.frame.height, alignment: .top)
                     .offset(x: item.frame.minX, y: item.frame.minY)
             }
@@ -226,6 +268,7 @@ struct HomeScreenView: View {
 struct LabeledIcon: View {
     let app: DockApp
     let size: CGFloat
+    var showsLabel = true
     let hovered: Bool
 
     var body: some View {
@@ -238,6 +281,7 @@ struct LabeledIcon: View {
                 .foregroundStyle(.white)
                 .shadow(color: .black.opacity(0.4), radius: 3, y: 1)
                 .lineLimit(1)
+                .opacity(showsLabel ? 1 : 0)
         }
         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hovered)
     }

@@ -57,6 +57,7 @@ struct StatusBarView: View {
                 Text("\(Int((status.battery * 100).rounded()))%")
                 Image(systemName: status.batterySymbol).symbolRenderingMode(.hierarchical)
             }
+            Image(systemName: "magnifyingglass").padding(.leading, 8)
         }
         .font(.system(size: 15, weight: .semibold))
         .foregroundStyle(.white)

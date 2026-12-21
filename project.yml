@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.5.0"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "0.6.0"
+    CURRENT_PROJECT_VERSION: "6"
 targets:
   PocketDesk:
     type: application
@@ -29,6 +29,8 @@ targets:
         NSCameraUsageDescription: Pentru apeluri video în pagini precum Teams.
         NSMicrophoneUsageDescription: Pentru apeluri în pagini precum Teams.
         UILaunchScreen: {}
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

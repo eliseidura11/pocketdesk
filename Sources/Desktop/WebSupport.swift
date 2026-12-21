@@ -4,7 +4,7 @@ import WebKit
 /// Păstrează câte un WKWebView pentru fiecare fereastră, ca paginile să nu se
 /// reîncarce când SwiftUI redesenează desktopul.
 @MainActor
-final class WebViewPool: NSObject, WKUIDelegate {
+final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
     private var views: [UUID: WKWebView] = [:]
 
     static let desktopUserAgent =
@@ -31,8 +31,76 @@ final class WebViewPool: NSObject, WKUIDelegate {
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
         web.customUserAgent = Self.desktopUserAgent
         web.uiDelegate = self
+        web.navigationDelegate = self
+        web.overrideUserInterfaceStyle = Preferences.shared.webStyle
         web.allowsBackForwardNavigationGestures = false
         return web
+    }
+
+    func systemView(for id: UUID, page: String) {
+        let web = SystemBridge.shared.makeView(page: page)
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        views[id] = web
+        systemIDs.insert(id)
+    }
+
+    func applyStyle() {
+        for (id, web) in views where !systemIDs.contains(id) { web.overrideUserInterfaceStyle = Preferences.shared.webStyle }
+    }
+
+    func setMuted(_ id: UUID, _ muted: Bool) {
+        if muted { mutedIDs.insert(id) } else { mutedIDs.remove(id) }
+        views[id]?.evaluateJavaScript("window.__pdMute && window.__pdMute(\(muted)); null", completionHandler: nil)
+    }
+
+    private(set) var mutedIDs: Set<UUID> = []
+    private var systemIDs: Set<UUID> = []
+
+    private func id(of web: WKWebView) -> UUID? { views.first { $0.value === web }?.key }
+
+    // MARK: Navigare și descărcări
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        let scheme = action.request.url?.scheme?.lowercased() ?? ""
+        if let id = id(of: webView), systemIDs.contains(id) {
+            decisionHandler(scheme == "file" ? .allow : .cancel)
+        } else if action.shouldPerformDownload {
+            decisionHandler(.download)
+        } else {
+            // Adresele de tip ms-teams: sau itms: ar scoate utilizatorul din PocketDesk.
+            decisionHandler(["http", "https", "about", "blob", "data", "file", "javascript"].contains(scheme) ? .allow : .cancel)
+        }
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
+        let header = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? ""
+        let attachment = response.isForMainFrame && header.lowercased().hasPrefix("attachment")
+        decisionHandler(response.canShowMIMEType && !attachment ? .allow : .download)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if let id = id(of: webView), mutedIDs.contains(id) { setMuted(id, true) }
+    }
+
+    /// iOS oprește paginile când rămâne fără memorie; altfel fereastra ar rămâne albă.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+                  completionHandler: @escaping @MainActor (URL?) -> Void) {
+        let target = FileStore.downloadTarget(suggestedFilename)
+        DesktopStore.shared.notify(target == nil ? "Nu pot salva fișierul" : "Se descarcă „\(suggestedFilename)”")
+        completionHandler(target)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) { DesktopStore.shared.notify("Descărcat în Fișiere → Descărcări") }
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        DesktopStore.shared.notify("Descărcarea nu a reușit")
     }
 
     func existing(for id: UUID) -> WKWebView? {
@@ -44,6 +112,8 @@ final class WebViewPool: NSObject, WKUIDelegate {
         web.stopLoading()
         web.removeFromSuperview()
         views[id] = nil
+        mutedIDs.remove(id)
+        systemIDs.remove(id)
     }
 
     /// Primește un WKWebView nou și îi face o fereastră pe desktop.
@@ -114,16 +184,34 @@ final class WebViewPool: NSObject, WKUIDelegate {
 /// Afișează în SwiftUI un WKWebView deja existent.
 struct WebViewHost: UIViewRepresentable {
     let webView: WKWebView
+    /// Mărimea interfeței. Pagina e desenată la rezoluția reală, ca textul să rămână clar.
+    let scale: CGFloat
 
-    func makeUIView(context: Context) -> UIView {
-        let container = UIView()
-        container.backgroundColor = .white
+    final class Container: UIView {
+        var scale: CGFloat = 1 { didSet { if scale != oldValue { setNeedsLayout() } } }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let web = subviews.first as? WKWebView else { return }
+            web.transform = .identity
+            web.bounds = CGRect(x: 0, y: 0, width: bounds.width * scale, height: bounds.height * scale)
+            web.center = CGPoint(x: bounds.midX, y: bounds.midY)
+            web.transform = CGAffineTransform(scaleX: 1 / scale, y: 1 / scale)
+            if web.pageZoom != scale { web.pageZoom = scale }
+        }
+    }
+
+    func makeUIView(context: Context) -> Container {
+        let container = Container()
+        container.scale = scale
+        container.backgroundColor = webView.isOpaque ? .white : .clear
         container.clipsToBounds = true
         attach(to: container)
         return container
     }
 
-    func updateUIView(_ container: UIView, context: Context) {
+    func updateUIView(_ container: Container, context: Context) {
+        container.scale = scale
         if webView.superview !== container {
             attach(to: container)
         }
@@ -131,9 +219,8 @@ struct WebViewHost: UIViewRepresentable {
 
     private func attach(to container: UIView) {
         webView.removeFromSuperview()
-        webView.frame = container.bounds
-        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(webView)
+        container.setNeedsLayout()
     }
 }
 
@@ -180,6 +267,15 @@ enum WebInput {
           configurable: true, writable: true, value: () => (pad ? [pad, null, null, null] : native())
         });
       } catch (e) {}
+
+      let muted = false;
+      const hush = (m) => { if (muted) { m.muted = true; } };
+      document.addEventListener('play', (e) => hush(e.target), true);
+      document.addEventListener('volumechange', (e) => { if (muted && !e.target.muted) { e.target.muted = true; } }, true);
+      window.__pdMute = (on) => {
+        muted = on;
+        document.querySelectorAll('video, audio').forEach((m) => { if (on) { hush(m); } else { m.muted = false; } });
+      };
 
       const proto = Element.prototype;
       const set = proto.setPointerCapture, release = proto.releasePointerCapture, has = proto.hasPointerCapture;
@@ -333,6 +429,26 @@ enum WebInput {
                 return true;
                 """, on: web, arguments: ["index": index])
             }
+        }
+    }
+
+    /// Click dreapta: întâi îl primește pagina; dacă nu îl folosește, întoarcem ce e sub cursor.
+    static func secondaryClick(_ web: WKWebView, at point: CGPoint, viewSize: CGSize, completion: @escaping ([String: Any]) -> Void) {
+        let body = mapPoint + """
+        const el = document.elementFromPoint(cx, cy) || document.body;
+        const init = { bubbles: true, cancelable: true, composed: true, view: window, clientX: cx, clientY: cy, button: 2 };
+        const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true };
+        el.dispatchEvent(new PointerEvent('pointerdown', Object.assign({ buttons: 2 }, init, pointer)));
+        el.dispatchEvent(new MouseEvent('mousedown', Object.assign({ buttons: 2 }, init)));
+        el.dispatchEvent(new PointerEvent('pointerup', Object.assign({}, init, pointer)));
+        el.dispatchEvent(new MouseEvent('mouseup', init));
+        if (!el.dispatchEvent(new MouseEvent('contextmenu', init))) { return { handled: true }; }
+        const link = el.closest('a[href]');
+        const image = el.closest('img');
+        return { handled: false, link: link ? link.href : '', image: image ? image.currentSrc || image.src : '', text: String(getSelection()) };
+        """
+        web.callAsyncJavaScript(body, arguments: pointArguments(point, viewSize), in: nil, in: .page) { result in
+            if case .success(let value) = result, let info = value as? [String: Any] { completion(info) }
         }
     }
 

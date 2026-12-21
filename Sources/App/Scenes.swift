@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 
@@ -42,6 +43,18 @@ final class PhoneRootViewController: UIViewController {
         host.didMove(toParent: self)
 
         PhonePrompts.shared.host = self
+        // Aproape invizibile: prin ele se schimbă volumul și ieșirea audio din Setări.
+        for control in [SystemInfo.shared.volumeView, SystemInfo.shared.routePicker] as [UIView] {
+            control.alpha = 0.02
+            control.isUserInteractionEnabled = false
+            control.isAccessibilityElement = false
+            view.insertSubview(control, at: 0)
+        }
+        #if !targetEnvironment(macCatalyst)
+        // Fără asta iOS nu raportează volumul; muzica din alte aplicații continuă.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
         registerExternalDisplay()
     }
 
@@ -76,6 +89,7 @@ final class ExternalDisplaySceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.isHidden = false
         self.window = window
 
+        SystemInfo.shared.externalScreen = windowScene.screen
         DesktopStore.shared.externalDisplayConnected(size: windowScene.coordinateSpace.bounds.size)
         UIApplication.shared.isIdleTimerDisabled = true
     }

@@ -1,6 +1,7 @@
 import SwiftUI
 
 enum AppCategory: String, CaseIterable, Identifiable {
+    case system = "PocketDesk"
     case work = "Muncă"
     case creative = "Foto, video, design"
     case games = "Jocuri"
@@ -17,6 +18,8 @@ struct DockApp: Identifiable {
     let url: URL?
     let kind: WindowKind
     var category: AppCategory = .work
+    /// Iconița oficială, când o știm direct.
+    var iconURL: URL?
 }
 
 /// O pagină salvată de utilizator în Launchpad.
@@ -26,8 +29,27 @@ struct PinnedSite: Codable, Identifiable, Equatable {
     let url: URL
 }
 
+/// Aplicație sau joc din App Store, adăugat ca scurtătură.
+struct StoreApp: Codable, Identifiable, Equatable {
+    let id: Int
+    let name: String
+    let icon: URL
+    let isGame: Bool
+}
+
+@MainActor
 enum Catalog {
     static let apps: [DockApp] = [
+        system("settings", "Setări", "gearshape.fill", 0x7C7C80),
+        system("files", "Fișiere", "folder.fill", 0x2E9BF0),
+        system("store", "Adaugă aplicații", "plus.app.fill", 0x3D7BF5),
+        system("widgets", "Widget-uri", "square.grid.2x2.fill", 0xA35BE8),
+        DockApp(id: "wallpaper", name: "Fundal", symbol: "photo.artframe", color: hex(0x3FA7D6), url: nil, kind: .wallpaper, category: .system),
+        DockApp(id: "notes", name: "Notițe", symbol: "note.text", color: hex(0xE8B923), url: nil, kind: .notes, category: .system),
+        system("calc", "Calculator", "plus.forwardslash.minus", 0xF09A1A),
+        system("tasks", "Activitate", "waveform.path.ecg", 0x30A46C),
+        DockApp(id: "about", name: "Ajutor", symbol: "questionmark.circle.fill", color: hex(0x33B28C), url: nil, kind: .about, category: .system),
+
         // Muncă
         web("browser", "Browser", "safari.fill", 0x2980FF, "https://www.google.com", .work),
         web("outlook", "Outlook", "envelope.fill", 0x1273CC, "https://outlook.office.com/mail/", .work),
@@ -38,8 +60,6 @@ enum Catalog {
         web("claude", "Claude", "sparkles", 0xD97757, "https://claude.ai", .work),
         web("vscode", "VS Code", "chevron.left.forwardslash.chevron.right", 0x1F7FC4, "https://vscode.dev", .work),
         web("github", "GitHub", "chevron.left.forwardslash.chevron.right", 0x444C56, "https://github.com", .work),
-        DockApp(id: "notes", name: "Notițe", symbol: "note.text", color: hex(0xE8B923), url: nil, kind: .notes),
-        DockApp(id: "about", name: "Ajutor", symbol: "questionmark.circle.fill", color: hex(0x33B28C), url: nil, kind: .about),
 
 
         // Foto, video, design
@@ -49,7 +69,6 @@ enum Catalog {
         web("photoshop", "Photoshop", "wand.and.stars", 0x2C7BE5, "https://photoshop.adobe.com", .creative),
         web("figma", "Figma", "pencil.and.outline", 0x9959F2, "https://www.figma.com/files", .creative),
         web("canva", "Canva", "paintpalette.fill", 0x12B5C9, "https://www.canva.com", .creative),
-        DockApp(id: "wallpaper", name: "Fundal", symbol: "photo.artframe", color: hex(0x3FA7D6), url: nil, kind: .wallpaper, category: .creative),
 
         // Jocuri
         web("xbox", "Xbox", "gamecontroller.fill", 0x1E8E3E, "https://www.xbox.com/play", .games),
@@ -68,7 +87,7 @@ enum Catalog {
     ]
 
     /// Pictogramele fixe din Dock, în ordine.
-    static let dockIDs = ["browser", "photos", "outlook", "teams", "lightroom", "premiere", "youtube", "notes"]
+    static let dockIDs = ["browser", "photos", "outlook", "teams", "lightroom", "vscode", "youtube", "files", "settings"]
 
     static let launchpad = DockApp(id: "launchpad", name: "Biblioteca de aplicații", symbol: "square.grid.3x3.fill",
                                    color: hex(0x6B7280), url: nil, kind: .launchpad)
@@ -94,6 +113,16 @@ enum Catalog {
                 url: site.url, kind: .web, category: .mine)
     }
 
+    static func app(for item: StoreApp) -> DockApp {
+        DockApp(id: "store:\(item.id)", name: item.name, symbol: "app.fill", color: hex(0x4B7BA6),
+                url: URL(string: "https://apps.apple.com/app/id\(item.id)"), kind: .storeApp,
+                category: item.isGame ? .games : .mine, iconURL: item.icon)
+    }
+
+    private static func system(_ id: String, _ name: String, _ symbol: String, _ color: UInt32) -> DockApp {
+        DockApp(id: id, name: name, symbol: symbol, color: hex(color), url: nil, kind: .system, category: .system)
+    }
+
     private static func web(_ id: String, _ name: String, _ symbol: String, _ color: UInt32,
                             _ url: String, _ category: AppCategory) -> DockApp {
         DockApp(id: id, name: name, symbol: symbol, color: hex(color), url: URL(string: url), kind: .web, category: category)
@@ -107,6 +136,7 @@ enum Catalog {
 }
 
 /// Geometria Launchpad-ului, folosită și la desenare, și la click.
+@MainActor
 struct LaunchpadLayout {
     struct Item: Identifiable {
         let app: DockApp
@@ -153,15 +183,15 @@ struct LaunchpadLayout {
 }
 
 /// Ecranul principal: iconițele care nu sunt în Dock, direct pe fundal.
+@MainActor
 struct HomeLayout {
-    static let icon: CGFloat = 76
     private(set) var items: [LaunchpadLayout.Item] = []
 
-    init(apps: [DockApp], screen: CGSize) {
-        let columns = max(4, min(8, Int(screen.width / 200)))
-        let cell = CGSize(width: screen.width * 0.82 / CGFloat(columns), height: 142)
-        let left = screen.width * 0.09, top = Layout.menuBarHeight + 40
-        let rows = max(1, Int((Layout.dockFrame(count: 1, screen: screen).minY - top) / cell.height))
+    init(apps: [DockApp], top: CGFloat, iconSize: CGFloat, screen: CGSize) {
+        let columns = max(4, min(12, Int(screen.width * 0.82 / (iconSize + 86))))
+        let cell = CGSize(width: screen.width * 0.82 / CGFloat(columns), height: iconSize + 50)
+        let left = screen.width * 0.09
+        let rows = max(0, Int((Layout.dockFrame(count: 1, screen: screen).minY - top) / cell.height))
         for (index, app) in apps.prefix(rows * columns).enumerated() {
             let origin = CGPoint(x: left + CGFloat(index % columns) * cell.width,
                                  y: top + CGFloat(index / columns) * cell.height)

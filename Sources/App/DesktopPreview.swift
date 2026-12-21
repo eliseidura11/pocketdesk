@@ -11,6 +11,7 @@ enum DesktopPreview {
         let store = DesktopStore.shared
         store.externalDisplayConnected(size: size)
         if state == "phone" { return UIHostingController(rootView: PhoneControlView().environmentObject(store)) }
+        Preferences.shared.set("scale", 1.0)
         run(state, store)
         let root = GeometryReader { geo in
             DesktopView()
@@ -62,6 +63,27 @@ enum DesktopPreview {
                 store.pointer.position = CGPoint(x: item.frame.midX, y: item.frame.midY)
                 store.primaryClick()
             }
+        case "settings", "files", "store", "widgets", "calc", "tasks":
+            if let app = Catalog.app(state) { store.activate(app: app) }
+        case "snap":
+            if let a = Catalog.app("lichess"), let b = Catalog.app("settings") {
+                store.activate(app: a)
+                if let id = store.focusedID { store.snap(id, to: .left) }
+                store.activate(app: b)
+                if let id = store.focusedID { store.snap(id, to: .right) }
+            }
+            store.pointer.position = CGPoint(x: 500, y: 60)
+            store.secondaryClick()
+        case "search":
+            store.toggleSearch()
+            store.type("li")
+        case "scale":
+            Preferences.shared.set("scale", 1.25)
+            if let app = Catalog.app("settings") { store.activate(app: app) }
+            // Trage un slider din pagină, cu cursorul nostru, după ce s-a încărcat.
+        case "full":
+            if let app = Catalog.app("lichess") { store.activate(app: app) }
+            if let id = store.focusedID { store.toggleFullscreen(id) }
         default:
             dock(state, store)
         }
