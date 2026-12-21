@@ -14,6 +14,7 @@ jobs:
           xcodebuild -project PocketDesk.xcodeproj -scheme PocketDesk -configuration Debug -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- build | grep -E "error:|BUILD"
       - run: |
           APP=$(find build/Build/Products -name PocketDesk.app | head -1)
+          defaults write com.apple.universalaccess reduceTransparency -bool false; sudo defaults write /Users/runner/Library/Preferences/com.apple.universalaccess reduceTransparency -bool false; sudo chown runner ~/Library/Preferences/com.apple.universalaccess.plist; killall cfprefsd Dock; sleep 3
           for s in home launchpad premiere wallpaper phone; do
             "$APP/Contents/MacOS/PocketDesk" -desktopPreview $s >/tmp/$s.log 2>&1 &
             P=$!; sleep 11; defaults read com.apple.universalaccess reduceTransparency; screencapture -x /tmp/$s.png; kill $P; sleep 1
