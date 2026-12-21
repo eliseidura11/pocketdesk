@@ -14,17 +14,21 @@ jobs:
       - run: |
           set -o pipefail
           xcodebuild -project PocketDesk.xcodeproj -scheme PocketDesk -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 build | grep -E "error:|BUILD"
-      - timeout-minutes: 15
+      - timeout-minutes: 12
         run: |
-          UD=$(xcrun simctl list devices available | grep -E "iPhone 1[78] Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
-          xcrun simctl boot $UD; xcrun simctl bootstatus $UD
-          xcrun simctl install $UD build/Build/Products/Debug-iphonesimulator/PocketDesk.app
-          xcrun simctl privacy $UD grant photos ro.eliseidura.pocketdesk
+          set +e
+          t() { local n=$1; shift; perl -e 'alarm shift; exec @ARGV' $n "$@"; }
+          UD=$(xcrun simctl list devices available | grep -E "iPhone 1[78]" | head -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
+          xcrun simctl list devices available | grep iPhone; echo "UD=$UD"
+          t 60 xcrun simctl boot $UD; echo booted; t 240 xcrun simctl bootstatus $UD | tail -3; echo ready
+          t 60 xcrun simctl install $UD build/Build/Products/Debug-iphonesimulator/PocketDesk.app; echo installed
+          t 20 xcrun simctl privacy $UD grant photos ro.eliseidura.pocketdesk; echo privacy
           for s in launchpad games photos photo premiere chess; do
-            xcrun simctl terminate $UD ro.eliseidura.pocketdesk || true
-            xcrun simctl launch $UD ro.eliseidura.pocketdesk -desktopPreview $s
-            sleep 14
-            xcrun simctl io $UD screenshot /tmp/$s.png
+            t 10 xcrun simctl terminate $UD ro.eliseidura.pocketdesk
+            t 30 xcrun simctl launch $UD ro.eliseidura.pocketdesk -desktopPreview $s </dev/null
+            sleep 12
+            t 20 xcrun simctl io $UD screenshot /tmp/$s.png
             sips -r 270 -Z 1300 -s format jpeg -s formatOptions 55 /tmp/$s.png --out /tmp/$s.jpg >/dev/null
             echo "IMG $s"; base64 -b 3000 -i /tmp/$s.jpg | sed "s/^/B64 $s /"
           done
+          t 30 xcrun simctl shutdown all; exit 0

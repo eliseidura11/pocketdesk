@@ -169,7 +169,8 @@ enum WebInput {
       const proto = Element.prototype;
       const set = proto.setPointerCapture, release = proto.releasePointerCapture, has = proto.hasPointerCapture;
       proto.setPointerCapture = function (id) {
-        try { return set.call(this, id); } catch (e) { if (window.__pdDown) { window.__pdCapture = this; } else { throw e; } }
+        if (window.__pdDown) { window.__pdCapture = this; return; }
+        return set.call(this, id);
       };
       proto.releasePointerCapture = function (id) {
         if (window.__pdCapture === this) { window.__pdCapture = null; return; }
