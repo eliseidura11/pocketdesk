@@ -72,6 +72,9 @@ enum Catalog {
 
     static let launchpad = DockApp(id: "launchpad", name: "Biblioteca de aplicații", symbol: "square.grid.3x3.fill",
                                    color: hex(0x6B7280), url: nil, kind: .launchpad)
+    /// Iconițe oficiale publicate în altă parte decât pe pagina aplicației.
+    static let iconPages = ["vscode": URL(string: "https://code.visualstudio.com")!]
+
     /// Aplicațiile din App Store ale căror iconițe oficiale le afișăm.
     static let bundleIDs = [
         "outlook": "com.microsoft.Office.Outlook", "outlook-personal": "com.microsoft.Office.Outlook",

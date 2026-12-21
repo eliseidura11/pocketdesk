@@ -3,11 +3,21 @@ on:
   push:
     branches: [preview-check]
 jobs:
-  icons:
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
       - run: |
-          UA="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
-          for u in https://vscode.dev https://code.visualstudio.com; do echo "SITE $u"; curl -sL -A "$UA" $u | grep -oiE '<link[^>]*icon[^>]*>' | head -8; done
-          for i in https://code.visualstudio.com/apple-touch-icon.png https://code.visualstudio.com/assets/apple-touch-icon.png https://vscode.dev/static/stable/code-192.png https://vscode.dev/apple-touch-icon.png; do echo "TRY $i $(curl -sL -o /tmp/i -w '%{http_code} %{content_type} %{size_download}' -A "$UA" $i) $(file -b /tmp/i | cut -c1-60)"; done
+          set -o pipefail
+          xcodebuild -project PocketDesk.xcodeproj -scheme PocketDesk -configuration Debug -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath build ARCHS=arm64 CODE_SIGN_IDENTITY=- build | grep -E "error:|BUILD"
+      - run: |
+          APP=$(find build/Build/Products -name PocketDesk.app | head -1)
+          defaults write com.apple.universalaccess reduceTransparency -bool false; sudo defaults write /Users/runner/Library/Preferences/com.apple.universalaccess reduceTransparency -bool false; sudo chown runner ~/Library/Preferences/com.apple.universalaccess.plist; killall cfprefsd Dock; sleep 3
+          for s in home vscode; do
+            "$APP/Contents/MacOS/PocketDesk" -desktopPreview $s >/tmp/$s.log 2>&1 &
+            P=$!; sleep 22; defaults read com.apple.universalaccess reduceTransparency; screencapture -x /tmp/$s.png; kill $P; sleep 1
+            sips -Z 1500 -s format jpeg -s formatOptions 60 /tmp/$s.png --out /tmp/$s.jpg >/dev/null
+            echo "IMG $s"; base64 -b 3000 -i /tmp/$s.jpg | sed "s/^/B64 $s /"
+          done; true
