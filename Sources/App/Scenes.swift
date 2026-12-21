@@ -12,6 +12,9 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = PhoneRootViewController()
+        #if DEBUG
+        if let preview = DesktopPreview.controller() { window.rootViewController = preview }
+        #endif
         self.window = window
         window.makeKeyAndVisible()
     }
@@ -38,18 +41,21 @@ final class PhoneRootViewController: UIViewController {
         ])
         host.didMove(toParent: self)
 
+        PhonePrompts.shared.host = self
         registerExternalDisplay()
     }
 
     private func registerExternalDisplay() {
         // Începând cu SDK-ul iOS 27, sistemul nu mai conectează automat scena
         // windowExternalDisplayNonInteractive: trebuie înregistrat un accessory.
+        #if !targetEnvironment(macCatalyst)
         if #available(iOS 27.0, *) {
             let configuration = UISceneConfiguration(name: nil, sessionRole: .windowExternalDisplayNonInteractive)
             configuration.delegateClass = ExternalDisplaySceneDelegate.self
             let accessory = UISceneAccessory.externalNonInteractive(sceneConfiguration: configuration)
             displayRegistration = registerSceneAccessory(accessory)
         }
+        #endif
     }
 }
 

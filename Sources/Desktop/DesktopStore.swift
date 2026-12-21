@@ -23,24 +23,46 @@ final class DesktopStore: ObservableObject {
     @Published var notesText = "Notițele tale apar aici. Apasă butonul de tastatură de pe telefon și scrie.\n"
     @Published var sensitivity: Double = 2.2
 
-    let dockApps: [DockApp] = [
-        DockApp(id: "browser", name: "Browser", symbol: "safari.fill",
-                color: Color(red: 0.16, green: 0.50, blue: 1.00), url: URL(string: "https://www.google.com"), kind: .web),
-        DockApp(id: "youtube", name: "YouTube", symbol: "play.rectangle.fill",
-                color: Color(red: 0.93, green: 0.20, blue: 0.20), url: URL(string: "https://www.youtube.com"), kind: .web),
-        DockApp(id: "gmail", name: "Gmail", symbol: "envelope.fill",
-                color: Color(red: 0.95, green: 0.55, blue: 0.15), url: URL(string: "https://mail.google.com"), kind: .web),
-        DockApp(id: "figma", name: "Figma", symbol: "pencil.and.outline",
-                color: Color(red: 0.60, green: 0.35, blue: 0.95), url: URL(string: "https://www.figma.com/files"), kind: .web),
-        DockApp(id: "notion", name: "Notion", symbol: "doc.text.fill",
-                color: Color(white: 0.35), url: URL(string: "https://www.notion.so"), kind: .web),
-        DockApp(id: "notes", name: "Notițe", symbol: "note.text",
-                color: Color(red: 0.95, green: 0.78, blue: 0.20), url: nil, kind: .notes),
-        DockApp(id: "about", name: "Ajutor", symbol: "questionmark.circle.fill",
-                color: Color(red: 0.20, green: 0.70, blue: 0.55), url: nil, kind: .about),
-    ]
+    /// nil = închis; altfel, categoriile afișate.
+    @Published private(set) var launchpad: [AppCategory]?
+    @Published private(set) var launchpadScroll: CGFloat = 0
+    @Published private(set) var pinned: [PinnedSite] = []
 
-    private var browserApp: DockApp { dockApps[0] }
+    let gallery = GalleryModel()
+    private let gamepad = GamepadBridge()
+    private static let pinnedKey = "pinnedSites"
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: Self.pinnedKey),
+           let saved = try? JSONDecoder().decode([PinnedSite].self, from: data) {
+            pinned = saved
+        }
+        gamepad.target = { [weak self] in
+            guard let self, let window = self.focusedWindow else { return nil }
+            return self.webPool.existing(for: window.id)
+        }
+        gamepad.start()
+    }
+
+    var allApps: [DockApp] { Catalog.apps + pinned.map(Catalog.app(for:)) }
+
+    /// Pictogramele fixe, plus aplicațiile deschise care nu sunt fixate.
+    var dockApps: [DockApp] {
+        var result = [Catalog.launchpad] + Catalog.dockIDs.compactMap(Catalog.app)
+        result.insert(Catalog.games, at: result.count - 2)
+        var seen = Set(result.map(\.id))
+        for window in windows where seen.insert(window.appID).inserted {
+            if let app = openApps[window.appID] { result.append(app) }
+        }
+        return result
+    }
+
+    private var openApps: [String: DockApp] = [:]
+    private var browserApp: DockApp { Catalog.apps[0] }
+
+    var launchpadLayout: LaunchpadLayout {
+        LaunchpadLayout(apps: allApps, categories: launchpad ?? [], screen: screenSize)
+    }
 
     private let webPool = WebViewPool()
     private var titleObservers: [UUID: NSKeyValueObservation] = [:]
@@ -50,9 +72,11 @@ final class DesktopStore: ObservableObject {
         case none
         case move(UUID)
         case resize(UUID)
+        case web(UUID)
     }
     private var drag: DragMode = .none
     private var dragDistance: CGFloat = 0
+    private var lastHover = Date.distantPast
 
     private let scrollSpeed: CGFloat = 1.6
 
@@ -67,7 +91,7 @@ final class DesktopStore: ObservableObject {
         isExternalConnected = true
         updateScreenSize(size)
         cursor = CGPoint(x: screenSize.width / 2, y: screenSize.height / 2)
-        if windows.isEmpty, let help = dockApps.first(where: { $0.id == "about" }) {
+        if windows.isEmpty, let help = Catalog.app("about") {
             open(app: help)
         }
     }
@@ -101,6 +125,22 @@ final class DesktopStore: ObservableObject {
     func moveCursor(by delta: CGPoint) {
         let factor = CGFloat(sensitivity)
         cursor = clamped(CGPoint(x: cursor.x + delta.x * factor, y: cursor.y + delta.y * factor))
+        if case .none = drag { hover() }
+    }
+
+    /// Anunță pagina de sub cursor că mouse-ul s-a mișcat (meniuri la hover, desen etc.).
+    private func hover() {
+        guard launchpad == nil, Date().timeIntervalSince(lastHover) > 0.04,
+              let window = topWindow(at: cursor), let web = webPool.existing(for: window.id),
+              let point = contentPoint(in: window) else { return }
+        lastHover = Date()
+        WebInput.pointer(.move, on: web, at: point, viewSize: window.contentSize)
+    }
+
+    /// Cursorul în coordonatele conținutului ferestrei; nil pe bara de titlu.
+    private func contentPoint(in window: DesktopWindow) -> CGPoint? {
+        let y = cursor.y - window.frame.minY - Layout.titleBarHeight
+        return y >= 0 ? CGPoint(x: cursor.x - window.frame.minX, y: y) : nil
     }
 
     func primaryClick() {
@@ -109,6 +149,14 @@ final class DesktopStore: ObservableObject {
         for (index, app) in dockApps.enumerated()
         where Layout.dockItemFrame(index: index, count: dockApps.count, screen: screenSize).contains(p) {
             activate(app: app)
+            return
+        }
+
+        if launchpad != nil {
+            let content = CGPoint(x: p.x, y: p.y + launchpadScroll)
+            let hit = p.y >= Layout.menuBarHeight ? launchpadLayout.items.first { $0.frame.contains(content) } : nil
+            launchpad = nil
+            if let hit { activate(app: hit.app) }
             return
         }
 
@@ -131,9 +179,18 @@ final class DesktopStore: ObservableObject {
             return
         }
 
-        if window.kind == .web, let web = webPool.existing(for: window.id) {
-            let contentPoint = CGPoint(x: local.x, y: local.y - Layout.titleBarHeight)
-            WebInput.click(web, at: contentPoint, viewSize: window.contentSize)
+        let point = CGPoint(x: local.x, y: local.y - Layout.titleBarHeight)
+        switch window.kind {
+        case .web:
+            if let web = webPool.existing(for: window.id) {
+                WebInput.click(web, at: point, viewSize: window.contentSize)
+            }
+        case .photos:
+            gallery.click(at: point, size: window.contentSize)
+        case .remotePC:
+            UIApplication.shared.open(RemotePCContent.moonlight)
+        case .notes, .about, .launchpad:
+            break
         }
     }
 
@@ -144,7 +201,7 @@ final class DesktopStore: ObservableObject {
         dragDistance = 0
         drag = .none
         let p = cursor
-        guard p.y >= Layout.menuBarHeight, let window = topWindow(at: p) else { return }
+        guard launchpad == nil, p.y >= Layout.menuBarHeight, let window = topWindow(at: p) else { return }
         focus(window.id)
         let local = CGPoint(x: p.x - window.frame.minX, y: p.y - window.frame.minY)
         if local.x > window.frame.width - Layout.resizeHandle,
@@ -152,6 +209,9 @@ final class DesktopStore: ObservableObject {
             drag = .resize(window.id)
         } else if local.y < Layout.titleBarHeight {
             drag = .move(window.id)
+        } else if let web = webPool.existing(for: window.id), let point = contentPoint(in: window) {
+            drag = .web(window.id)
+            WebInput.pointer(.down, on: web, at: point, viewSize: window.contentSize)
         }
     }
 
@@ -174,14 +234,31 @@ final class DesktopStore: ObservableObject {
                 w.frame.size.height = max(Layout.minWindowSize.height, w.frame.height + d.y)
                 w.restoreFrame = nil
             }
+        case .web(let id):
+            webDrag(.move, id)
         case .none:
             break
         }
     }
 
+    private func webDrag(_ phase: WebInput.Phase, _ id: UUID) {
+        guard let window = windows.first(where: { $0.id == id }), let web = webPool.existing(for: id) else { return }
+        let point = CGPoint(x: cursor.x - window.frame.minX,
+                            y: cursor.y - window.frame.minY - Layout.titleBarHeight)
+        WebInput.pointer(phase, on: web, at: point, viewSize: window.contentSize)
+    }
+
     func endDrag() {
-        let wasPlainHold: Bool
-        if case .none = drag { wasPlainHold = true } else { wasPlainHold = false }
+        var wasPlainHold = false
+        switch drag {
+        case .none:
+            wasPlainHold = true
+        case .web(let id):
+            webDrag(.up, id)
+            wasPlainHold = true
+        case .move, .resize:
+            break
+        }
         drag = .none
         pointer.isPressed = false
         // Ținut apăsat fără să miști = click obișnuit.
@@ -193,6 +270,15 @@ final class DesktopStore: ObservableObject {
     // MARK: - Scroll (două degete)
 
     func scroll(by translation: CGPoint) {
+        if launchpad != nil {
+            let limit = max(0, launchpadLayout.contentHeight - Layout.dockFrame(count: 1, screen: screenSize).minY)
+            launchpadScroll = min(max(0, launchpadScroll - translation.y * scrollSpeed), limit)
+            return
+        }
+        if let window = topWindow(at: cursor), window.kind == .photos {
+            gallery.scroll(by: -translation.y * scrollSpeed * 1.5, size: window.contentSize)
+            return
+        }
         guard let window = topWindow(at: cursor),
               window.kind == .web,
               let web = webPool.existing(for: window.id) else { return }
@@ -217,7 +303,7 @@ final class DesktopStore: ObservableObject {
             }
         case .notes:
             notesText += text
-        case .about:
+        case .about, .photos, .remotePC, .launchpad:
             break
         }
     }
@@ -229,8 +315,50 @@ final class DesktopStore: ObservableObject {
             if let web = webPool.existing(for: window.id) { WebInput.backspace(web) }
         case .notes:
             if !notesText.isEmpty { notesText.removeLast() }
-        case .about:
+        case .about, .photos, .remotePC, .launchpad:
             break
+        }
+    }
+
+    /// Săgeți, Esc și Tab de la o tastatură fizică.
+    func specialKey(_ key: SpecialKey, down: Bool) {
+        if launchpad != nil {
+            if down, key == .escape { launchpad = nil }
+            return
+        }
+        guard let window = focusedWindow else { return }
+        if window.kind == .photos {
+            guard down else { return }
+            switch key {
+            case .left: gallery.step(-1)
+            case .right: gallery.step(1)
+            case .escape: gallery.select(nil)
+            default: break
+            }
+        } else if let web = webPool.existing(for: window.id) {
+            WebInput.key(key, down: down, on: web)
+        }
+    }
+
+    // MARK: - Launchpad
+
+    func toggleLaunchpad(_ categories: [AppCategory] = AppCategory.allCases) {
+        launchpadScroll = 0
+        launchpad = launchpad == categories ? nil : categories
+    }
+
+    /// Adaugă pagina curentă în Launchpad sau o scoate, dacă e deja acolo.
+    func togglePin() {
+        guard let window = focusedWindow, let web = webPool.existing(for: window.id), let url = web.url,
+              url.scheme == "https" || url.scheme == "http" else { return }
+        if pinned.contains(where: { $0.url == url }) {
+            pinned.removeAll { $0.url == url }
+        } else {
+            let title = web.title ?? ""
+            pinned.append(PinnedSite(name: title.isEmpty ? (url.host() ?? "Pagină") : title, url: url))
+        }
+        if let data = try? JSONEncoder().encode(pinned) {
+            UserDefaults.standard.set(data, forKey: Self.pinnedKey)
         }
     }
 
@@ -262,6 +390,11 @@ final class DesktopStore: ObservableObject {
     // MARK: - Ferestre
 
     func activate(app: DockApp) {
+        if app.kind == .launchpad {
+            toggleLaunchpad(app.id == Catalog.games.id ? [.games] : AppCategory.allCases)
+            return
+        }
+        launchpad = nil
         if let existing = windows.last(where: { $0.appID == app.id }) {
             mutate(existing.id) { $0.isMinimized = false }
             focus(existing.id)
@@ -274,16 +407,17 @@ final class DesktopStore: ObservableObject {
         let area = Layout.workArea(screen: screenSize, dockCount: dockApps.count)
         let size: CGSize
         switch app.kind {
-        case .web:
+        case .web, .photos, .launchpad:
             size = CGSize(width: min(1180, area.width * 0.72), height: min(800, area.height * 0.88))
-        case .notes, .about:
-            size = CGSize(width: min(520, area.width * 0.5), height: min(420, area.height * 0.7))
+        case .notes, .about, .remotePC:
+            size = CGSize(width: min(560, area.width * 0.6), height: min(440, area.height * 0.8))
         }
         let cascade = CGFloat(windows.count % 6) * 28
         let x = min(max(area.minX, area.midX - size.width / 2 - 60 + cascade), area.maxX - size.width)
         let y = min(area.minY + 16 + cascade, area.maxY - size.height)
 
         nextZ += 1
+        openApps[app.id] = app
         let window = DesktopWindow(id: UUID(),
                                    appID: app.id,
                                    title: app.name,
@@ -292,6 +426,7 @@ final class DesktopStore: ObservableObject {
                                    z: nextZ)
         windows.append(window)
         focusedID = window.id
+        if app.kind == .photos { gallery.start() }
 
         if app.kind == .web, let target = url ?? app.url {
             let web = webPool.webView(for: window.id)
@@ -305,6 +440,7 @@ final class DesktopStore: ObservableObject {
     }
 
     func close(_ id: UUID) {
+        if windows.first(where: { $0.id == id })?.kind == .photos { gallery.stop() }
         windows.removeAll { $0.id == id }
         titleObservers[id] = nil
         webPool.remove(id)

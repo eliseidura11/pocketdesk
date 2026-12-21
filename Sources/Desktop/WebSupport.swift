@@ -8,7 +8,7 @@ final class WebViewPool: NSObject, WKUIDelegate {
     private var views: [UUID: WKWebView] = [:]
 
     static let desktopUserAgent =
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
 
     func webView(for id: UUID) -> WKWebView {
         if let existing = views[id] { return existing }
@@ -18,6 +18,9 @@ final class WebViewPool: NSObject, WKUIDelegate {
         configuration.allowsInlineMediaPlayback = true
         // Click-urile noastre sunt sintetice, deci nu contează ca gest al utilizatorului.
         configuration.mediaTypesRequiringUserActionForPlayback = []
+
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: WebInput.pageShim, injectionTime: .atDocumentStart, forMainFrameOnly: true))
 
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
         web.customUserAgent = Self.desktopUserAgent
@@ -47,6 +50,42 @@ final class WebViewPool: NSObject, WKUIDelegate {
             webView.load(navigationAction.request)
         }
         return nil
+    }
+
+    // MARK: Întrebările paginilor apar pe telefon
+
+    func webView(_ webView: WKWebView,
+                 requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo,
+                 type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        let what: String
+        switch type {
+        case .camera: what = "camera"
+        case .microphone: what = "microfonul"
+        default: what = "camera și microfonul"
+        }
+        PhonePrompts.shared.confirm(title: "\(origin.host) vrea să folosească \(what)", message: nil,
+                                    yes: "Permite", no: "Nu permite") { decisionHandler($0 ? .grant : .deny) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        PhonePrompts.shared.confirm(title: frame.securityOrigin.host, message: message, yes: "OK", no: nil) { _ in
+            completionHandler()
+        }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        PhonePrompts.shared.confirm(title: frame.securityOrigin.host, message: message, yes: "OK", no: "Renunță",
+                                    completion: completionHandler)
+    }
+
+    @available(iOS 18.4, *)
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        PhonePrompts.shared.pickFiles(multiple: parameters.allowsMultipleSelection, completion: completionHandler)
     }
 }
 
@@ -78,8 +117,137 @@ struct WebViewHost: UIViewRepresentable {
 
 /// Monitorul extern nu primește atingeri, așa că trimitem click-urile, scroll-ul
 /// și textul în pagină prin JavaScript, la coordonatele cursorului.
+enum SpecialKey: String {
+    case left = "ArrowLeft", right = "ArrowRight", up = "ArrowUp", down = "ArrowDown", escape = "Escape", tab = "Tab"
+
+    var code: Int {
+        switch self {
+        case .left: 37
+        case .up: 38
+        case .right: 39
+        case .down: 40
+        case .escape: 27
+        case .tab: 9
+        }
+    }
+}
+
 @MainActor
 enum WebInput {
+    enum Phase: String { case down, move, up }
+
+    /// Rulează înaintea paginii: controllerul de joc și captura cursorului nostru.
+    static let pageShim = """
+    (() => {
+      if (window.__pdPad) { return; }
+      const native = navigator.getGamepads ? navigator.getGamepads.bind(navigator) : () => [];
+      let pad = null;
+      const fire = (type, gamepad) => {
+        const event = new Event(type);
+        Object.defineProperty(event, 'gamepad', { value: gamepad });
+        window.dispatchEvent(event);
+      };
+      window.__pdPad = (axes, buttons) => {
+        if (!axes) {
+          const old = pad;
+          pad = null;
+          if (old) { fire('gamepaddisconnected', Object.assign({}, old, { connected: false })); }
+          return;
+        }
+        const isNew = !pad;
+        pad = { id: 'Xbox 360 Controller (XInput STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard',
+                timestamp: performance.now(), axes: axes, vibrationActuator: null,
+                buttons: buttons.map((v) => ({ pressed: v > 0.1, touched: v > 0, value: v })) };
+        if (isNew) { fire('gamepadconnected', pad); }
+      };
+      try {
+        Object.defineProperty(Navigator.prototype, 'getGamepads', {
+          configurable: true, writable: true, value: () => (pad ? [pad, null, null, null] : native())
+        });
+      } catch (e) {}
+
+      const proto = Element.prototype;
+      const set = proto.setPointerCapture, release = proto.releasePointerCapture, has = proto.hasPointerCapture;
+      proto.setPointerCapture = function (id) {
+        if (window.__pdDown) { window.__pdCapture = this; return; }
+        return set.call(this, id);
+      };
+      proto.releasePointerCapture = function (id) {
+        if (window.__pdCapture === this) { window.__pdCapture = null; return; }
+        return release.call(this, id);
+      };
+      proto.hasPointerCapture = function (id) { return window.__pdCapture === this || has.call(this, id); };
+    })();
+    """
+
+    /// Mișcarea cursorului și drag-ul, ca evenimente de mouse.
+    static func pointer(_ phase: Phase, on web: WKWebView, at point: CGPoint, viewSize: CGSize) {
+        let body = mapPoint + """
+        const under = document.elementFromPoint(cx, cy) || document.documentElement;
+        const slide = (input) => {
+          const box = input.getBoundingClientRect();
+          const min = Number(input.min || 0), max = Number(input.max || 100);
+          const ratio = Math.min(1, Math.max(0, (cx - box.left) / Math.max(1, box.width)));
+          const raw = min + ratio * (max - min);
+          const step = input.step === 'any' ? 0 : Number(input.step || 1);
+          const value = step > 0 ? min + Math.round((raw - min) / step) * step : raw;
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, String(value));
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        if (phase === 'down') { window.__pdDown = true; window.__pdCapture = null; }
+        const held = !!window.__pdDown;
+        const el = window.__pdCapture || under;
+        const last = window.__pdLast || { x: cx, y: cy };
+        const init = (extra) => Object.assign({ bubbles: true, cancelable: true, composed: true, view: window,
+          clientX: cx, clientY: cy, screenX: cx, screenY: cy, movementX: cx - last.x, movementY: cy - last.y,
+          button: phase === 'move' ? -1 : 0, buttons: held && phase !== 'up' ? 1 : 0,
+          pointerId: 1, pointerType: 'mouse', isPrimary: true }, extra || {});
+        const mouse = (target, type, extra) => target.dispatchEvent(new MouseEvent(type, init(Object.assign({ button: 0 }, extra || {}))));
+        const over = window.__pdOver;
+        if (over !== el) {
+          if (over && over.isConnected) {
+            over.dispatchEvent(new PointerEvent('pointerout', init({ relatedTarget: el })));
+            mouse(over, 'mouseout', { relatedTarget: el });
+            if (!over.contains(el)) { mouse(over, 'mouseleave', { bubbles: false, relatedTarget: el }); }
+          }
+          el.dispatchEvent(new PointerEvent('pointerover', init({ relatedTarget: over || null })));
+          mouse(el, 'mouseover', { relatedTarget: over || null });
+          if (!over || !el.contains(over)) { mouse(el, 'mouseenter', { bubbles: false, relatedTarget: over || null }); }
+          window.__pdOver = el;
+        }
+        window.__pdLast = { x: cx, y: cy };
+        el.dispatchEvent(new PointerEvent('pointer' + phase, init()));
+        mouse(el, 'mouse' + phase);
+        if (phase === 'down') {
+          window.__pdRange = under.matches('input[type=range]') ? under : null;
+        }
+        if (window.__pdRange && held) { slide(window.__pdRange); }
+        if (phase === 'up') {
+          if (window.__pdRange) { window.__pdRange.dispatchEvent(new Event('change', { bubbles: true })); }
+          window.__pdRange = null;
+          window.__pdDown = false;
+          window.__pdCapture = null;
+        }
+        return true;
+        """
+        var arguments = pointArguments(point, viewSize)
+        arguments["phase"] = phase.rawValue
+        run(body, on: web, arguments: arguments)
+    }
+
+    static func key(_ key: SpecialKey, down: Bool, on web: WKWebView) {
+        let body = """
+        const el = document.activeElement || document.body;
+        const go = el.dispatchEvent(new KeyboardEvent(type, { key: name, code: name, keyCode: code, which: code, bubbles: true, cancelable: true }));
+        if (go && type === 'keydown' && 'selectionStart' in el && el.selectionStart !== null) {
+          const at = name === 'ArrowLeft' ? Math.max(0, el.selectionStart - 1) : name === 'ArrowRight' ? el.selectionEnd + 1 : null;
+          if (at !== null) { el.setSelectionRange(at, at); }
+        }
+        return true;
+        """
+        run(body, on: web, arguments: ["type": down ? "keydown" : "keyup", "name": key.rawValue, "code": key.code])
+    }
+
     /// Convertește punctul din fereastră (puncte iOS) în coordonate CSS ale paginii.
     private static let mapPoint = """
     const vv = window.visualViewport;
@@ -94,6 +262,13 @@ enum WebInput {
         let body = mapPoint + """
         const el = document.elementFromPoint(cx, cy);
         if (!el) { return false; }
+        const select = el.closest('select');
+        if (select && !select.multiple) {
+          if (select.disabled) { return false; }
+          window.__pdSelect = select;
+          return Array.from(select.options).map((o) => o.label);
+        }
+        if (el.matches('input[type=range]')) { return 'range'; }
         const base = { bubbles: true, cancelable: true, composed: true, view: window,
                        clientX: cx, clientY: cy, screenX: cx, screenY: cy, button: 0 };
         const pointerExtra = { pointerId: 1, pointerType: 'mouse', isPrimary: true };
@@ -110,7 +285,25 @@ enum WebInput {
         if (typeof el.click === 'function') { el.click(); } else { el.dispatchEvent(new MouseEvent('click', base)); }
         return true;
         """
-        run(body, on: web, arguments: pointArguments(point, viewSize))
+        web.callAsyncJavaScript(body, arguments: pointArguments(point, viewSize), in: nil, in: .page) { [weak web] result in
+            // Lista unui <select> s-ar deschide pe monitor, unde nu poți atinge; o arătăm pe telefon.
+            if case .success(let value) = result, value as? String == "range", let web {
+                pointer(.down, on: web, at: point, viewSize: viewSize)
+                pointer(.up, on: web, at: point, viewSize: viewSize)
+                return
+            }
+            guard case .success(let value) = result, let options = value as? [String], let web else { return }
+            PhonePrompts.shared.choose(options) { index in
+                run("""
+                const el = window.__pdSelect;
+                if (!el) { return false; }
+                el.selectedIndex = index;
+                el.dispatchEvent(new Event('input', { bubbles: true }));
+                el.dispatchEvent(new Event('change', { bubbles: true }));
+                return true;
+                """, on: web, arguments: ["index": index])
+            }
+        }
     }
 
     static func scroll(_ web: WKWebView, at point: CGPoint, by delta: CGPoint, viewSize: CGSize) {
@@ -140,7 +333,17 @@ enum WebInput {
     static func insert(_ text: String, into web: WKWebView) {
         let body = """
         const el = document.activeElement;
-        if (!el || el === document.body) { return false; }
+        const editable = el && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
+        if (!editable) {
+          // Nu e un câmp de text: trimitem tasta ca într-un joc.
+          const upper = t.toUpperCase();
+          const code = t === ' ' ? 'Space' : /^[A-Z]$/.test(upper) ? 'Key' + upper : /^[0-9]$/.test(t) ? 'Digit' + t : '';
+          const init = { key: t, code: code, keyCode: upper.charCodeAt(0), which: upper.charCodeAt(0), bubbles: true, cancelable: true };
+          const target = el || document.body;
+          target.dispatchEvent(new KeyboardEvent('keydown', init));
+          setTimeout(() => target.dispatchEvent(new KeyboardEvent('keyup', init)), 60);
+          return true;
+        }
         if (document.execCommand('insertText', false, t)) { return true; }
         if ('value' in el) {
           try {

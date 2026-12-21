@@ -23,6 +23,14 @@ struct DesktopView: View {
                         .animation(.spring(response: 0.32, dampingFraction: 0.85), value: window.restoreFrame)
                 }
 
+                if store.launchpad != nil {
+                    LaunchpadView(pointer: store.pointer)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .zIndex(999_999_999)
+                        .transition(.opacity)
+                }
+
                 MenuBarView()
                     .frame(width: geo.size.width, height: Layout.menuBarHeight)
                     .zIndex(1_000_000_000)
@@ -34,6 +42,7 @@ struct DesktopView: View {
                     .zIndex(1_000_000_002)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .animation(.easeOut(duration: 0.18), value: store.launchpad)
             .onAppear { store.updateScreenSize(geo.size) }
             .onChange(of: geo.size) { _, newSize in store.updateScreenSize(newSize) }
         }
@@ -123,6 +132,12 @@ struct DesktopWindowView: View {
             NotesContent(text: store.notesText, showCaret: isFocused)
         case .about:
             AboutContent()
+        case .photos:
+            GalleryView(model: store.gallery)
+        case .remotePC:
+            RemotePCContent()
+        case .launchpad:
+            EmptyView()
         }
     }
 
@@ -173,7 +188,9 @@ struct AboutContent: View {
         Tip(symbol: "hand.point.up.left", text: "Un deget: mișcă cursorul"),
         Tip(symbol: "hand.tap", text: "Atinge: click"),
         Tip(symbol: "arrow.up.and.down", text: "Două degete: scroll"),
-        Tip(symbol: "hand.draw", text: "Ține apăsat și trage: mută fereastra din bara de titlu sau redimensionează din colțul dreapta-jos"),
+        Tip(symbol: "hand.draw", text: "Ține apăsat și trage: mută fereastra din bara de titlu, redimensionează din colț sau trage slidere în pagini"),
+        Tip(symbol: "square.grid.3x3.fill", text: "Prima pictogramă din Dock: toate aplicațiile"),
+        Tip(symbol: "pin", text: "Butonul cu pioneză de pe telefon adaugă pagina curentă la aplicații"),
         Tip(symbol: "keyboard", text: "Butonul de tastatură de pe telefon (merge și cu o tastatură Bluetooth)"),
         Tip(symbol: "globe", text: "Scrie o adresă sau o căutare în bara de sus de pe telefon"),
     ]
