@@ -77,7 +77,7 @@ struct DesktopWindowView: View {
         .background {
             // Fereastra e material translucid; sticla rămâne pentru Dock și butoane.
             ZStack {
-                Rectangle().fill(.thinMaterial)
+                Rectangle().fill(.ultraThinMaterial)
                 Color.black.opacity(isFocused ? 0.12 : 0.24)
             }
         }

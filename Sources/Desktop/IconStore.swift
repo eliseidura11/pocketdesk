@@ -128,9 +128,22 @@ extension View {
     @ViewBuilder
     func glass<S: Shape>(_ shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
         if #available(iOS 26.0, *) {
-            glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
+            glassEffect(.clear.tint(tint ?? .white.opacity(0.1)).interactive(interactive), in: shape)
+                .overlay(GlassEdge(shape: shape))
         } else {
-            background(tint ?? .clear, in: shape).background(.ultraThinMaterial, in: shape)
+            background(tint ?? .white.opacity(0.1), in: shape)
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(GlassEdge(shape: shape))
         }
+    }
+}
+
+/// Lumina care se prinde pe marginea sticlei.
+struct GlassEdge<S: Shape>: View {
+    let shape: S
+    var body: some View {
+        shape.stroke(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.08), .white.opacity(0.22)],
+                                    startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+            .allowsHitTesting(false)
     }
 }

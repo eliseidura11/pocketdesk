@@ -40,7 +40,6 @@ enum Catalog {
         DockApp(id: "notes", name: "Notițe", symbol: "note.text", color: hex(0xE8B923), url: nil, kind: .notes),
         DockApp(id: "about", name: "Ajutor", symbol: "questionmark.circle.fill", color: hex(0x33B28C), url: nil, kind: .about),
 
-        DockApp(id: "wallpaper", name: "Fundal", symbol: "photo.artframe", color: hex(0x3FA7D6), url: nil, kind: .wallpaper),
 
         // Foto, video, design
         DockApp(id: "photos", name: "Poze", symbol: "photo.on.rectangle.angled", color: hex(0xE85D8A), url: nil, kind: .photos, category: .creative),
@@ -49,6 +48,7 @@ enum Catalog {
         web("photoshop", "Photoshop", "wand.and.stars", 0x2C7BE5, "https://photoshop.adobe.com", .creative),
         web("figma", "Figma", "pencil.and.outline", 0x9959F2, "https://www.figma.com/files", .creative),
         web("canva", "Canva", "paintpalette.fill", 0x12B5C9, "https://www.canva.com", .creative),
+        DockApp(id: "wallpaper", name: "Fundal", symbol: "photo.artframe", color: hex(0x3FA7D6), url: nil, kind: .wallpaper, category: .creative),
 
         // Jocuri
         web("xbox", "Xbox", "gamecontroller.fill", 0x1E8E3E, "https://www.xbox.com/play", .games),

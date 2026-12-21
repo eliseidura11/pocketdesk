@@ -15,7 +15,8 @@ struct PhoneControlView: View {
                 toolbar
                 TrackpadSurface()
                     .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
-                    .glass(RoundedRectangle(cornerRadius: 34, style: .continuous))
+                    .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 34, style: .continuous))
+                    .overlay(GlassEdge(shape: RoundedRectangle(cornerRadius: 34, style: .continuous)))
                 speedSlider
             } else {
                 notConnected
@@ -28,7 +29,7 @@ struct PhoneControlView: View {
             // Același fundal ca pe monitor, estompat.
             Wallpaper()
                 .blur(radius: 40, opaque: true)
-                .overlay(.black.opacity(0.35))
+                .overlay(.black.opacity(0.25))
                 .ignoresSafeArea()
         }
         .background(
@@ -66,7 +67,7 @@ struct PhoneControlView: View {
                     .fill(store.isExternalConnected ? Color.green : Color.gray)
                     .frame(width: 8, height: 8)
                 Text(store.isExternalConnected
-                     ? "Monitor · \(Int(store.screenSize.width))×\(Int(store.screenSize.height))"
+                     ? "Monitor · \(String(Int(store.screenSize.width)))×\(String(Int(store.screenSize.height)))"
                      : "Fără monitor")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
