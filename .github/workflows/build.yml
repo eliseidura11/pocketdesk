@@ -3,32 +3,18 @@ on:
   push:
     branches: [preview-check]
 jobs:
-  sim:
+  mac:
     runs-on: xcode-27
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen && xcodegen generate
       - run: |
           set -o pipefail
-          xcodebuild -project PocketDesk.xcodeproj -scheme PocketDesk -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -E "error:|warning:|BUILD" 
+          xcodebuild -project PocketDesk.xcodeproj -scheme PocketDesk -configuration Debug -destination 'generic/platform=macOS,variant=Mac Catalyst' -derivedDataPath build SUPPORTS_MACCATALYST=YES TARGETED_DEVICE_FAMILY=1,2 ARCHS=arm64 CODE_SIGN_IDENTITY=- build | grep -E "error:|BUILD"
       - run: |
-          set -o pipefail
-          xcodebuild -project PocketDesk.xcodeproj -scheme PocketDesk -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 build | grep -E "error:|BUILD"
-      - timeout-minutes: 12
-        run: |
-          set +e
-          t() { local n=$1; shift; perl -e 'alarm shift; exec @ARGV' $n "$@"; }
-          UD=$(xcrun simctl list devices available | grep -E "iPhone 1[78]" | head -1 | grep -oE "[0-9A-F]{8}-[0-9A-F-]{27}")
-          xcrun simctl list devices available | grep iPhone; echo "UD=$UD"
-          t 60 xcrun simctl boot $UD; echo booted; t 240 xcrun simctl bootstatus $UD | tail -3; echo ready
-          t 60 xcrun simctl install $UD build/Build/Products/Debug-iphonesimulator/PocketDesk.app; echo installed
-          t 20 xcrun simctl privacy $UD grant photos ro.eliseidura.pocketdesk; echo privacy
-          for s in launchpad games photos photo premiere chess; do
-            t 10 xcrun simctl terminate $UD ro.eliseidura.pocketdesk
-            t 30 xcrun simctl launch $UD ro.eliseidura.pocketdesk -desktopPreview $s </dev/null
-            sleep 12
-            t 20 xcrun simctl io $UD screenshot /tmp/$s.png
-            sips -r 270 -Z 1300 -s format jpeg -s formatOptions 55 /tmp/$s.png --out /tmp/$s.jpg >/dev/null
-            echo "IMG $s"; base64 -b 3000 -i /tmp/$s.jpg | sed "s/^/B64 $s /"
-          done
-          t 30 xcrun simctl shutdown all; exit 0
+          APP=$(find build/Build/Products -name PocketDesk.app | head -1)
+          for s in launchpad games premiere photos chess about; do
+            perl -e 'alarm shift; exec @ARGV' 45 "$APP/Contents/MacOS/PocketDesk" -desktopPreview $s >/tmp/$s.log 2>&1 || (echo "FAIL $s"; tail -5 /tmp/$s.log)
+            echo "IMG $s"; [ -f /tmp/$s.jpg ] && base64 -b 3000 -i /tmp/$s.jpg | sed "s/^/B64 $s /"
+          done; true

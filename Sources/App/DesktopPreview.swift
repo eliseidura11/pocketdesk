@@ -1,7 +1,7 @@
 #if DEBUG
 import SwiftUI
 
-/// Doar pentru verificare în simulator: `-desktopPreview launchpad` arată desktopul pe ecranul telefonului.
+/// Doar pentru verificare (Mac Catalyst): `-desktopPreview launchpad` salvează o captură în /tmp.
 /// Deschide totul prin click-uri reale pe cursor, ca să verifice și hit-testing-ul.
 @MainActor
 enum DesktopPreview {
@@ -15,13 +15,24 @@ enum DesktopPreview {
             DesktopView()
                 .environmentObject(store)
                 .frame(width: size.width, height: size.height)
-                .scaleEffect(min(geo.size.height / size.width, geo.size.width / size.height))
-                .rotationEffect(.degrees(90))
+                .scaleEffect(min(geo.size.width / size.width, geo.size.height / size.height))
                 .position(x: geo.size.width / 2, y: geo.size.height / 2)
         }
         .ignoresSafeArea()
         .background(.black)
-        return UIHostingController(rootView: root)
+        let host = UIHostingController(rootView: root)
+        Task {
+            try? await Task.sleep(for: .seconds(9))
+            let view: UIView = host.view
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1300 / max(view.bounds.width, 1)
+            let image = UIGraphicsImageRenderer(bounds: view.bounds, format: format).image { _ in
+                view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+            }
+            try? image.jpegData(compressionQuality: 0.6)?.write(to: URL(fileURLWithPath: "/tmp/\(state).jpg"))
+            exit(0)
+        }
+        return host
     }
 
     private static func dock(_ id: String, _ store: DesktopStore) {

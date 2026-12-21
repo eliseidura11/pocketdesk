@@ -48,12 +48,14 @@ final class PhoneRootViewController: UIViewController {
     private func registerExternalDisplay() {
         // Începând cu SDK-ul iOS 27, sistemul nu mai conectează automat scena
         // windowExternalDisplayNonInteractive: trebuie înregistrat un accessory.
+        #if !targetEnvironment(macCatalyst)
         if #available(iOS 27.0, *) {
             let configuration = UISceneConfiguration(name: nil, sessionRole: .windowExternalDisplayNonInteractive)
             configuration.delegateClass = ExternalDisplaySceneDelegate.self
             let accessory = UISceneAccessory.externalNonInteractive(sceneConfiguration: configuration)
             displayRegistration = registerSceneAccessory(accessory)
         }
+        #endif
     }
 }
 
