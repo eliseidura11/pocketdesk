@@ -8,8 +8,12 @@ struct LaunchpadView: View {
         let layout = store.launchpadLayout
         ZStack(alignment: .topLeading) {
             Rectangle().fill(.ultraThinMaterial)
-            Color.black.opacity(0.15)
+            Color.black.opacity(0.1)
             ForEach(layout.headers) { header in
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(.white.opacity(0.1))
+                    .frame(width: header.box.width, height: header.box.height)
+                    .offset(x: header.box.minX, y: header.box.minY - store.launchpadScroll)
                 Text(header.title)
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(.white.opacity(0.8))

@@ -37,6 +37,5 @@ struct RemotePCContent: View {
         .foregroundStyle(.white)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(white: 0.11))
     }
 }

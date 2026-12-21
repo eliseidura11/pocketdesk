@@ -126,11 +126,11 @@ struct AppIcon: View {
 extension View {
     /// Liquid Glass pe iOS 26+, material translucid pe versiunile mai vechi.
     @ViewBuilder
-    func glass<S: Shape>(_ shape: S) -> some View {
+    func glass<S: Shape>(_ shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
         if #available(iOS 26.0, *) {
-            glassEffect(.regular, in: shape)
+            glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
         } else {
-            background(.ultraThinMaterial, in: shape)
+            background(tint ?? .clear, in: shape).background(.ultraThinMaterial, in: shape)
         }
     }
 }

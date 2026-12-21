@@ -68,6 +68,10 @@ final class DesktopStore: ObservableObject {
         focusedID = nil
     }
 
+    func openWallpaper() {
+        if let app = Catalog.app("wallpaper") { activate(app: app) }
+    }
+
     private var openApps: [String: DockApp] = [:]
     private var browserApp: DockApp { Catalog.apps[0] }
 
@@ -201,6 +205,8 @@ final class DesktopStore: ObservableObject {
             gallery.click(at: point, size: window.contentSize)
         case .remotePC:
             UIApplication.shared.open(RemotePCContent.moonlight)
+        case .wallpaper:
+            WallpaperStore.shared.click(at: point, width: window.contentSize.width)
         case .notes, .about, .launchpad:
             break
         }
@@ -315,7 +321,7 @@ final class DesktopStore: ObservableObject {
             }
         case .notes:
             notesText += text
-        case .about, .photos, .remotePC, .launchpad:
+        case .about, .photos, .remotePC, .wallpaper, .launchpad:
             break
         }
     }
@@ -327,7 +333,7 @@ final class DesktopStore: ObservableObject {
             if let web = webPool.existing(for: window.id) { WebInput.backspace(web) }
         case .notes:
             if !notesText.isEmpty { notesText.removeLast() }
-        case .about, .photos, .remotePC, .launchpad:
+        case .about, .photos, .remotePC, .wallpaper, .launchpad:
             break
         }
     }
@@ -422,6 +428,8 @@ final class DesktopStore: ObservableObject {
         switch app.kind {
         case .web, .photos, .launchpad:
             size = CGSize(width: min(1180, area.width * 0.72), height: min(800, area.height * 0.88))
+        case .wallpaper:
+            size = CGSize(width: min(780, area.width * 0.8), height: min(520, area.height * 0.85))
         case .notes, .about, .remotePC:
             size = CGSize(width: min(560, area.width * 0.6), height: min(440, area.height * 0.8))
         }

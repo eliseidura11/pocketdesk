@@ -3,6 +3,7 @@ import SwiftUI
 /// Desktopul desenat pe monitorul extern.
 struct DesktopView: View {
     @EnvironmentObject var store: DesktopStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -17,12 +18,13 @@ struct DesktopView: View {
                 ForEach(store.windows) { window in
                     DesktopWindowView(window: window, isFocused: store.focusedID == window.id)
                         .frame(width: window.frame.width, height: window.frame.height)
-                        .scaleEffect(window.isMinimized ? 0.2 : 1, anchor: .bottom)
+                        .scaleEffect(window.isMinimized && !reduceMotion ? 0.2 : 1, anchor: .bottom)
                         .opacity(window.isMinimized ? 0 : 1)
                         .offset(x: window.frame.minX, y: window.frame.minY)
                         .zIndex(Double(window.z))
-                        .animation(.spring(response: 0.32, dampingFraction: 0.85), value: window.isMinimized)
-                        .animation(.spring(response: 0.32, dampingFraction: 0.85), value: window.restoreFrame)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.86).combined(with: .opacity))
+                        .animation(.spring(response: 0.36, dampingFraction: 1), value: window.isMinimized)
+                        .animation(.spring(response: 0.36, dampingFraction: 1), value: window.restoreFrame)
                 }
 
                 if store.launchpad != nil {
@@ -44,6 +46,7 @@ struct DesktopView: View {
                     .zIndex(1_000_000_002)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .animation(.spring(response: 0.36, dampingFraction: 1), value: store.windows.count)
             .animation(.easeOut(duration: 0.18), value: store.launchpad)
             .onAppear { store.updateScreenSize(geo.size) }
             .onChange(of: geo.size) { _, newSize in store.updateScreenSize(newSize) }
@@ -51,30 +54,6 @@ struct DesktopView: View {
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
         .environment(\.locale, Locale(identifier: "ro_RO"))
-    }
-}
-
-// MARK: - Fundal
-
-struct Wallpaper: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(red: 0.06, green: 0.07, blue: 0.18),
-                                    Color(red: 0.18, green: 0.09, blue: 0.30),
-                                    Color(red: 0.04, green: 0.16, blue: 0.28)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            Circle()
-                .fill(Color(red: 0.95, green: 0.45, blue: 0.55).opacity(0.35))
-                .frame(width: 700, height: 700)
-                .blur(radius: 140)
-                .offset(x: -380, y: -180)
-            Circle()
-                .fill(Color(red: 0.30, green: 0.55, blue: 1.00).opacity(0.35))
-                .frame(width: 800, height: 800)
-                .blur(radius: 160)
-                .offset(x: 420, y: 240)
-        }
-        .clipped()
     }
 }
 
@@ -95,9 +74,17 @@ struct DesktopWindowView: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(white: 0.11))
+        .background {
+            // Fereastra e material translucid; sticla rămâne pentru Dock și butoane.
+            ZStack {
+                Rectangle().fill(.thinMaterial)
+                Color.black.opacity(isFocused ? 0.12 : 0.24)
+            }
+        }
         .clipShape(shape)
-        .overlay(shape.strokeBorder(.white.opacity(isFocused ? 0.18 : 0.08), lineWidth: 1))
+        // Muchia prinde lumină de sus, ca sticla.
+        .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(isFocused ? 0.5 : 0.22), .white.opacity(0.08)],
+                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1))
         .overlay(alignment: .bottomTrailing) { resizeGrip }
         .shadow(color: .black.opacity(isFocused ? 0.55 : 0.3),
                 radius: isFocused ? 30 : 14,
@@ -106,7 +93,7 @@ struct DesktopWindowView: View {
 
     private var titleBar: some View {
         ZStack {
-            Color(white: isFocused ? 0.17 : 0.13)
+            Color.clear
             Text(window.title)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white.opacity(isFocused ? 0.9 : 0.5))
@@ -139,6 +126,8 @@ struct DesktopWindowView: View {
             GalleryView(model: store.gallery)
         case .remotePC:
             RemotePCContent()
+        case .wallpaper:
+            WallpaperPicker()
         case .launchpad:
             EmptyView()
         }
@@ -171,13 +160,12 @@ struct NotesContent: View {
     var body: some View {
         ScrollView {
             Text(text + (showCaret ? "▍" : ""))
-                .font(.system(size: 15, design: .monospaced))
+                .font(.system(size: 17))
                 .foregroundStyle(Color(white: 0.92))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(18)
         }
         .defaultScrollAnchor(.bottom)
-        .background(Color(red: 0.13, green: 0.12, blue: 0.09))
     }
 }
 
@@ -195,6 +183,7 @@ struct AboutContent: View {
         Tip(symbol: "hand.draw", text: "Ține apăsat și trage: mută fereastra din bara de titlu, redimensionează din colț sau trage slidere în pagini"),
         Tip(symbol: "square.grid.3x3.fill", text: "Ultima pictogramă din Dock: biblioteca cu toate aplicațiile"),
         Tip(symbol: "pin", text: "Butonul cu pioneză de pe telefon adaugă pagina curentă la aplicații"),
+        Tip(symbol: "photo.artframe", text: "Aplicația Fundal schimbă imaginea din spate; merge și cu o poză din galerie"),
         Tip(symbol: "keyboard", text: "Butonul de tastatură de pe telefon (merge și cu o tastatură Bluetooth)"),
         Tip(symbol: "globe", text: "Scrie o adresă sau o căutare în bara de sus de pe telefon"),
     ]
@@ -213,7 +202,6 @@ struct AboutContent: View {
         }
         .padding(22)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(white: 0.11))
     }
 }
 
