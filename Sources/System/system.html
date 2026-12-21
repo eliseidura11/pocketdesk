@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data:">
+<title>PocketDesk</title>
+<style>
+:root { --accent: #0a84ff; color-scheme: dark; }
+* { box-sizing: border-box; -webkit-user-select: none; user-select: none; }
+html, body { height: 100%; margin: 0; background: transparent; }
+body { font: 16px/1.35 -apple-system, system-ui, sans-serif; color: #fff; overflow: hidden; }
+.split { display: grid; grid-template-columns: 250px 1fr; height: 100%; }
+.side { overflow: auto; padding: 8px 12px 20px; border-right: 1px solid #ffffff1a; }
+.main { overflow: auto; padding: 8px 28px 40px; height: 100%; }
+.side button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; margin: 2px 0; border-radius: 12px; text-align: left; font-size: 16px; font-weight: 500; }
+.side button.on { background: var(--accent); }
+button { font: inherit; color: inherit; background: none; border: 0; }
+.ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex: none; }
+.ic svg { width: 19px; height: 19px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+h1 { font-size: 30px; line-height: 1.1; letter-spacing: -.02em; margin: 10px 0 18px; }
+h2 { font-size: 14px; font-weight: 600; color: #ffffffa8; margin: 24px 16px 8px; }
+.group { background: #ffffff17; border-radius: 20px; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 9px 18px; }
+.row + .row { border-top: 1px solid #ffffff14; }
+.row .t { flex: 1; min-width: 0; }
+.row small { display: block; color: #ffffffa0; font-size: 13.5px; }
+.val { color: #ffffffb0; font-variant-numeric: tabular-nums; }
+.note { color: #ffffffa0; font-size: 13.5px; margin: 8px 16px 0; max-width: 62ch; }
+.btn { background: #ffffff24; border-radius: 99px; padding: 8px 16px; font-weight: 600; white-space: nowrap; }
+.btn.p { background: var(--accent); }
+.btn.d { color: #ff6961; }
+.btn:active { transform: scale(.97); }
+.sw { width: 52px; height: 31px; border-radius: 99px; background: #ffffff33; padding: 2px; transition: background .2s; flex: none; }
+.sw i { display: block; width: 27px; height: 27px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 4px #0006; }
+.sw.on { background: #30d158; } .sw.on i { transform: translateX(21px); }
+.seg { display: flex; background: #ffffff1c; border-radius: 99px; padding: 3px; }
+.seg button { padding: 6px 14px; border-radius: 99px; font-size: 14.5px; font-weight: 500; }
+.seg button.on { background: #ffffff3d; font-weight: 600; }
+.dot { width: 30px; height: 30px; border-radius: 50%; margin-left: 8px; border: 2px solid transparent; }
+.dot.on { border-color: #fff; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 240px; height: 6px; border-radius: 9px; background: linear-gradient(90deg, var(--accent) var(--p, 50%), #ffffff33 var(--p, 50%)); margin: 0; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 34px; height: 22px; border-radius: 99px; background: #fff; box-shadow: 0 2px 6px #0006; }
+input.q { font: inherit; color: #fff; width: 100%; background: #ffffff1f; border: 0; border-radius: 99px; padding: 11px 18px; outline: none; -webkit-user-select: text; user-select: text; }
+input.q:focus { box-shadow: 0 0 0 2px var(--accent); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.card { background: #ffffff17; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.card b { font-size: 17px; } .card span { color: #ffffffa8; font-size: 14px; flex: 1; }
+.app { width: 52px; height: 52px; border-radius: 12px; flex: none; background: #ffffff22; }
+.page { height: 100%; overflow: auto; padding: 8px 24px 32px; }
+.bar { display: flex; gap: 10px; align-items: center; margin: 6px 0 16px; }
+.bar .t { flex: 1; font-weight: 600; font-size: 18px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty { text-align: center; color: #ffffffa8; padding: 60px 20px; }
+.calc { height: 100%; display: grid; grid-template-rows: 1fr auto; padding: 0 16px 16px; }
+.calc output { align-self: end; text-align: right; font-size: 54px; font-weight: 300; padding: 0 10px 10px; overflow: hidden; font-variant-numeric: tabular-nums; }
+.keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.keys button { height: 58px; border-radius: 99px; background: #ffffff24; font-size: 23px; font-weight: 500; }
+.keys .o { background: #ff9f0a; } .keys .g { background: #ffffff4a; } .keys .w { grid-column: span 2; }
+.keys button:active { filter: brightness(1.4); }
+</style>
+</head>
+<body>
+<script>
+const page = new URLSearchParams(location.search).get('page') || 'settings';
+let S = null, section = 'net', last = {}, held = null;
+const send = (cmd, data) => { const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pd; if (h) h.postMessage(Object.assign({ cmd }, data || {})); };
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+const svg = (d) => '<svg viewBox="0 0 24 24">' + d + '</svg>';
+const I = {
+  net: ['#0a84ff', '<path d="M4 9a12 12 0 0 1 16 0M7 12.6a7.6 7.6 0 0 1 10 0M10 16.2a3 3 0 0 1 4 0M12 19.5v.01"/>'],
+  display: ['#5e5ce6', '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>'],
+  sound: ['#ff375f', '<path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>'],
+  desk: ['#30b0c7', '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 16.5h10"/>'],
+  look: ['#bf5af2', '<circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 7.5h7.5M12 12h9M12 16.5h7.5"/>'],
+  input: ['#8e8e93', '<path d="M6 3l12 9-5.2 1L10 18z"/>'],
+  keys: ['#ff9f0a', '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>'],
+  about: ['#48484a', '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>']
+};
+const NAMES = { net: 'Conexiune', sound: 'Sunet', display: 'Ecran', look: 'Aspect', desk: 'Desktop și Dock', input: 'Cursor și scroll', keys: 'Scurtături', about: 'Despre' };
+const row = (t, sub, right) => '<div class="row"><div class="t">' + t + (sub ? '<small>' + sub + '</small>' : '') + '</div>' + (right || '') + '</div>';
+const group = (...r) => '<div class="group">' + r.join('') + '</div>';
+const val = (k) => '<span class="val" data-v="' + k + '"></span>';
+const btn = (label, act, data, cls) => '<button class="btn ' + (cls || '') + '" data-act="' + act + '" data-d="' + esc(JSON.stringify(data || {})) + '">' + label + '</button>';
+const sw = (k) => '<button class="sw" role="switch" data-sw="' + k + '"><i></i></button>';
+const seg = (k, opts) => '<div class="seg">' + opts.map(([v, l]) => '<button data-seg="' + k + '" data-val="' + v + '">' + l + '</button>').join('') + '</div>';
+const range = (k, min, max, step) => '<input type="range" data-r="' + k + '" min="' + min + '" max="' + max + '" step="' + step + '">';
+const ACCENTS = { blue: '#0a84ff', purple: '#bf5af2', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158', graphite: '#8e8e93' };
+const SECTIONS = {
+  net: () => '<h1>Conexiune</h1>' + group(row('Stare', '', val('net.status')), row('Tip', '', val('net.type')), row('Adresă IP locală', '', val('net.ip')), row('Mod economic de date', '', val('net.saver'))) +
+    '<h2>Rețele</h2>' + group(row('Wi-Fi', 'Lista de rețele se deschide pe telefon', btn('Deschide', 'wifi')), row('Bluetooth', 'Tastatură, mouse, controller, căști', btn('Deschide', 'bluetooth'))) +
+    '<p class="note">iOS nu lasă nicio aplicație să listeze rețelele Wi-Fi, așa că le alegi pe telefon. PocketDesk folosește rețeaua aleasă imediat.</p>' +
+    '<h2>Test de viteză</h2>' + group(row('Descărcare', 'Consumă până la 25 MB', '<span class="val" data-v="net.speed"></span>' + btn('Testează', 'speed', {}, 'p'))),
+  sound: () => '<h1>Sunet</h1>' + group(row('Volum', '', range('volume', 0, 1, 0.01)), row('Ieșire', '', val('audio.route') + btn('Schimbă', 'route'))) +
+    '<p class="note">Lista cu boxe, căști și televizoare apare pe telefon.</p><h2>Sunet pe ferestre</h2><div data-list="mixer"></div>',
+  display: () => '<h1>Ecran</h1>' + group(row('Mărimea interfeței', 'Mai mic înseamnă mai mult spațiu', seg('scale', [['0.8', 'Mică'], ['1', 'Normală'], ['1.25', 'Mare'], ['1.5', 'Foarte mare']]))) +
+    '<h2>Imagine</h2>' + group(row('Întunecare', '', range('dim', 0, 0.7, 0.01)), row('Ton cald (Night Shift)', '', range('warmth', 0, 1, 0.01)), row('Luminozitatea telefonului', '', range('brightness', 0, 1, 0.01))) +
+    '<h2>Monitor</h2>' + group(row('Rezoluție', '', val('display.native')), row('Spațiu de lucru', '', val('display.space')), row('Rată de reîmprospătare', '', val('display.hz'))),
+  look: () => '<h1>Aspect</h1>' + group(row('Culoare de accent', '', '<div style="display:flex">' + Object.entries(ACCENTS).map(([k, c]) => '<button class="dot" aria-label="' + k + '" style="background:' + c + '" data-seg="accent" data-val="' + k + '"></button>').join('') + '</div>'), row('Paginile web', '', seg('webTheme', [['auto', 'Automat'], ['light', 'Deschise'], ['dark', 'Închise']])), row('Fundal', 'Presetat sau o poză de-a ta', btn('Alege', 'openApp', { id: 'wallpaper' }))) +
+    '<h2>Ferestre</h2>' + group(row('Transparența ferestrelor', '', range('glass', 0, 1, 0.01))),
+  desk: () => '<h1>Desktop și Dock</h1>' + group(row('Mărimea Dock-ului', '', range('dockSize', 44, 84, 1)), row('Mărimea iconițelor', '', range('iconSize', 56, 96, 1)), row('Numele sub iconițe', '', sw('labels')), row('Widget-uri', 'Le muți ținând apăsat și trăgând', btn('Alege', 'openApp', { id: 'widgets' }))) +
+    '<h2>Ferestre</h2>' + group(row('Lipire de margini', 'Trage o fereastră în margine sau în colț', sw('snap')), row('Redeschide ferestrele', 'La următoarea conectare a monitorului', sw('restore'))),
+  input: () => '<h1>Cursor și scroll</h1>' + group(row('Viteza cursorului', '', range('sensitivity', 1, 4, 0.05)), row('Viteza scroll-ului', '', range('scrollSpeed', 0.6, 4, 0.05)), row('Scroll natural', 'Conținutul urmează degetele', sw('naturalScroll'))) +
+    '<h2>Dispozitive</h2>' + group(row('Mouse', '', val('input.mouse')), row('Tastatură', '', val('input.keyboard')), row('Controller de joc', '', val('input.pad'))),
+  keys: () => '<h1>Scurtături</h1>' + group(...[['⌃⌥ Spațiu', 'Caută aplicații și pe web'], ['⌥ Tab', 'Fereastra următoare'], ['⌃⌥ ← sau →', 'Fereastra pe jumătate de ecran'], ['⌃⌥ ↑', 'Mărește fereastra'], ['⌃⌥ ↓', 'Ascunde fereastra'], ['⌃⌥ F', 'Ecran complet'], ['⌃⌥ W', 'Închide fereastra'], ['⌃⌥ H', 'Ecranul principal']].map(([k, d]) => row(d, '', '<span class="val">' + k + '</span>'))) +
+    '<p class="note">Merg cu o tastatură fizică, după ce apeși butonul de tastatură de pe telefon. Două degete pe trackpad deschid meniul de click dreapta.</p>',
+  about: () => '<h1>Despre</h1>' + group(row('PocketDesk', '', val('about.version')), row('iPhone', '', val('about.device')), row('Sistem', '', val('about.system')), row('Baterie', '', val('about.battery')), row('Temperatura telefonului', '', val('about.thermal')), row('Memorie folosită', '', val('about.memory')), row('Spațiu liber', '', val('about.disk')))
+};
+const WIDGETS = { clock: ['Ceas', 'Ora cu cadran analogic'], weather: ['Vreme', 'Acum și următoarele zile'], calendar: ['Calendar', 'Luna curentă'], battery: ['Baterie', 'Telefonul și temperatura'], photo: ['Poze', 'O poză recentă din galerie'], notes: ['Notițe', 'Ultimele tale notițe'], system: ['Sistem', 'Memorie, rețea și ferestre'] };
+const LISTS = {
+  mixer: () => { const w = S.windows.filter((x) => x.web); return w.length ? group(...w.map((x) => row(esc(x.title), '', btn(x.muted ? 'Pornește sunetul' : 'Oprește sunetul', 'mute', { id: x.id })))) : group(row('Nicio pagină deschisă')); },
+  tasks: () => S.windows.length ? group(...S.windows.map((x) => row(esc(x.title), x.minimized ? 'Ascunsă' : 'Pe ecran', btn('Arată', 'focus', { id: x.id }) + btn('Închide', 'close', { id: x.id }, 'd')))) : '<div class="empty">Nicio fereastră deschisă</div>',
+  widgets: () => '<div class="grid">' + Object.entries(WIDGETS).map(([k, [n, d]]) => { const on = S.prefs.widgets.includes(k); return '<div class="card"><b>' + n + '</b><span>' + d + '</span>' + btn(on ? 'Elimină' : 'Adaugă', 'widget', { id: k }, on ? '' : 'p') + '</div>'; }).join('') + '</div>',
+  cities: () => (R.cities || []).length ? group(...R.cities.map((c) => row(esc(c.name), esc(c.region), btn('Alege', 'city', c)))) : '',
+  store: () => (R.store ? (R.store.length ? group(...R.store.map((a) => '<div class="row"><img class="app" alt="" src="' + esc(a.icon) + '"><div class="t">' + esc(a.name) + '<small>' + esc(a.genre) + '</small></div>' + (S.storeApps.some((x) => x.id === a.id) ? btn('Elimină', 'storeRemove', { id: a.id }) : btn('Adaugă', 'storeAdd', a, 'p')) + '</div>')) : '<div class="empty">Nimic găsit</div>') : ''),
+  mine: () => S.storeApps.length ? '<h2>Pe ecranul principal</h2>' + group(...S.storeApps.map((a) => '<div class="row"><img class="app" alt="" src="' + esc(a.icon) + '"><div class="t">' + esc(a.name) + '</div>' + btn('Deschide', 'storeOpen', { id: a.id }) + btn('Elimină', 'storeRemove', { id: a.id }, 'd') + '</div>')) : '',
+  files: () => { const f = R.files; if (!f) return ''; return '<div class="bar">' + (f.path ? btn('Înapoi', 'files', { path: f.parent }) : '') + '<div class="t">' + esc(f.path || 'Fișierele mele') + '</div>' + btn('Folder nou', 'folder', { path: f.path }) + btn('Adaugă fișiere', 'import', { path: f.path }, 'p') + '</div>' +
+    (f.items.length ? group(...f.items.map((x) => row(esc(x.name), x.dir ? 'Folder' : esc(x.size + ' · ' + x.date), btn('Deschide', x.dir ? 'files' : 'fileOpen', { path: x.path }) + (x.dir ? '' : btn('Trimite', 'share', { path: x.path })) + btn('Șterge', 'delete', { path: x.path }, 'd')))) : '<div class="empty">Nu ai fișiere aici.<br>Ce descarci din browser apare în folderul Descărcări.</div>'); }
+};
+const R = {};
+const list = (k) => '<div data-list="' + k + '"></div>';
+const PAGES = {
+  settings: () => '<div class="split"><div class="side">' + Object.keys(NAMES).map((k) => '<button data-sec="' + k + '" class="' + (k === section ? 'on' : '') + '"><span class="ic" style="background:' + I[k][0] + '">' + svg(I[k][1]) + '</span>' + NAMES[k] + '</button>').join('') + '</div><div class="main">' + SECTIONS[section]() + '</div></div>',
+  widgets: () => '<div class="page"><h1>Widget-uri</h1>' + list('widgets') + '<h2>Orașul pentru vreme</h2>' + group(row('Oraș', '', val('city'))) + '<div style="height:12px"></div><input class="q" id="cityq" placeholder="Caută un oraș și apasă Enter">' + '<div style="height:12px"></div>' + list('cities') + '<p class="note">Prognoza vine de la Open-Meteo.</p></div>',
+  tasks: () => '<div class="page"><h1>Activitate</h1>' + group(row('Memorie folosită', '', val('about.memory')), row('Temperatura telefonului', '', val('about.thermal'))) + '<h2>Ferestre</h2>' + list('tasks') + '</div>',
+  files: () => '<div class="page">' + list('files') + '</div>',
+  store: () => '<div class="page"><h1>Aplicații din App Store</h1><input class="q" id="storeq" placeholder="Caută un joc sau o aplicație și apasă Enter"><p class="note">Le pornești de aici, dar rulează pe tot ecranul: pe telefon, cu imaginea oglindită pe monitor. iOS nu permite aplicații străine în ferestre.</p><div style="height:14px"></div>' + list('store') + list('mine') + '</div>',
+  calc: () => '<div class="calc"><output id="out">0</output><div class="keys">' + ['C:g', '±:g', '%:g', '÷:o', '7', '8', '9', '×:o', '4', '5', '6', '−:o', '1', '2', '3', '+:o', '0:w', ',', '=:o'].map((k) => { const [t, c] = k.split(':'); return '<button data-key="' + t + '" class="' + (c || '') + '">' + t + '</button>'; }).join('') + '</div></div>'
+};
+const pick = (path) => path.split('.').reduce((o, k) => (o == null ? o : o[k]), S);
+const volumeLike = { volume: () => S.audio.volume, brightness: () => S.display.brightness };
+function paint() {
+  if (!S) return;
+  document.documentElement.style.setProperty('--accent', ACCENTS[S.prefs.accent] || ACCENTS.blue);
+  document.querySelectorAll('[data-v]').forEach((e) => { const k = e.dataset.v; const t = k === 'city' ? S.prefs.city : pick(k); if (e.textContent !== String(t ?? '')) e.textContent = t ?? ''; });
+  document.querySelectorAll('[data-sw]').forEach((e) => { const on = !!S.prefs[e.dataset.sw]; e.classList.toggle('on', on); e.setAttribute('aria-checked', on); });
+  document.querySelectorAll('[data-seg]').forEach((e) => e.classList.toggle('on', String(S.prefs[e.dataset.seg]) === e.dataset.val));
+  document.querySelectorAll('[data-r]').forEach((e) => { if (held === e && Date.now() - heldAt < 700) return; const k = e.dataset.r; e.value = volumeLike[k] ? volumeLike[k]() : S.prefs[k]; fill(e); });
+  document.querySelectorAll('[data-list]').forEach((e) => { const h = LISTS[e.dataset.list](); if (last[e.dataset.list] !== h || !e.firstChild) { last[e.dataset.list] = h; e.innerHTML = h; } });
+}
+let heldAt = 0;
+const fill = (e) => e.style.setProperty('--p', ((e.value - e.min) / (e.max - e.min) * 100) + '%');
+function render() { last = {}; document.body.innerHTML = PAGES[page](); paint(); }
+window.pdState = (s) => { S = s; paint(); };
+window.pdReply = (k, v) => { R[k] = v; paint(); };
+document.addEventListener('click', (ev) => {
+  const e = ev.target.closest('button'); if (!e) return; const d = e.dataset;
+  if (d.sec) { section = d.sec; render(); }
+  else if (d.sw) { S.prefs[d.sw] = !S.prefs[d.sw]; send('set', { key: d.sw, value: S.prefs[d.sw] }); paint(); }
+  else if (d.seg) { const v = isNaN(Number(d.val)) ? d.val : Number(d.val); S.prefs[d.seg] = v; send('set', { key: d.seg, value: v }); paint(); }
+  else if (d.act) send(d.act, JSON.parse(d.d));
+  else if (d.key) key(d.key);
+});
+document.addEventListener('input', (ev) => { const e = ev.target; if (e.dataset.r) { held = e; heldAt = Date.now(); fill(e); if (S && !volumeLike[e.dataset.r]) S.prefs[e.dataset.r] = Number(e.value); send('set', { key: e.dataset.r, value: Number(e.value) }); } });
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && ev.target.id === 'cityq') { ev.preventDefault(); send('citySearch', { q: ev.target.value }); }
+  else if (ev.key === 'Enter' && ev.target.id === 'storeq') { ev.preventDefault(); send('storeSearch', { q: ev.target.value }); }
+  else if (page === 'calc') { const m = { '*': '×', '/': '÷', '-': '−', '.': ',', Enter: '=', Escape: 'C', Backspace: 'DEL' }; const k = m[ev.key] || ev.key; if (/^[0-9]$/.test(k) || '×÷−+,=%C'.includes(k) || k === 'DEL') { ev.preventDefault(); key(k); } }
+});
+let cur = '0', acc = null, op = null, fresh = true;
+const fmt = (n) => { if (!isFinite(n)) return 'Eroare'; const r = Number(n.toPrecision(12)); return Math.abs(r) >= 1e13 || (r !== 0 && Math.abs(r) < 1e-9) ? r.toExponential(6).replace('.', ',') : String(r).replace('.', ','); };
+const num = () => Number(cur.replace(',', '.'));
+const run = (a, b, o) => o === '+' ? a + b : o === '−' ? a - b : o === '×' ? a * b : a / b;
+function key(k) {
+  if (cur === 'Eroare' && k !== 'C') cur = '0';
+  if (/^[0-9]$/.test(k)) { cur = fresh || cur === '0' ? k : cur + k; fresh = false; }
+  else if (k === ',') { if (fresh) { cur = '0'; fresh = false; } if (!cur.includes(',')) cur += ','; }
+  else if (k === 'C') { cur = '0'; acc = op = null; fresh = true; }
+  else if (k === 'DEL') { cur = cur.length > 1 && !fresh ? cur.slice(0, -1) : '0'; if (cur === '-') cur = '0'; }
+  else if (k === '±') { if (num() !== 0) cur = cur.startsWith('-') ? cur.slice(1) : '-' + cur; }
+  else if (k === '%') { cur = fmt(op && acc != null && (op === '+' || op === '−') ? acc * num() / 100 : num() / 100); }
+  else { if (op && !fresh) { acc = run(acc, num(), op); cur = fmt(acc); } else if (k !== '=') acc = num(); if (acc == null) acc = num(); op = k === '=' ? null : k; fresh = true; }
+  const o = document.getElementById('out'); o.textContent = cur; o.style.fontSize = cur.length > 9 ? Math.max(24, 54 * 9 / cur.length) + 'px' : '';
+}
+render(); send('ready');
+if (page === 'files') send('files', { path: '' });
+</script>
+</body>
+</html>

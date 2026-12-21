@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import WebKit
 
@@ -20,8 +21,30 @@ final class DesktopStore: ObservableObject {
     @Published private(set) var focusedID: UUID?
     @Published private(set) var screenSize = CGSize(width: 1920, height: 1080)
     @Published private(set) var isExternalConnected = false
-    @Published var notesText = "Notițele tale apar aici. Apasă butonul de tastatură de pe telefon și scrie.\n"
-    @Published var sensitivity: Double = 2.2
+    @Published var notesText = UserDefaults.standard.string(forKey: "notes") ?? "" {
+        didSet { UserDefaults.standard.set(notesText, forKey: "notes") }
+    }
+    @Published private(set) var storeApps: [StoreApp] = []
+    @Published private(set) var draggedWidget: String?
+    /// Locul în care se va lipi fereastra trasă.
+    @Published private(set) var snapPreview: CGRect?
+    @Published private(set) var menu: DesktopMenu?
+    /// nil = căutarea e închisă.
+    @Published private(set) var searchText: String?
+    @Published private(set) var searchIndex = 0
+    @Published private(set) var toast: String?
+    /// Crește când vrem ca telefonul să deschidă tastatura.
+    @Published private(set) var keyboardRequests = 0
+
+    private let prefs = Preferences.shared
+    private let mouse = MouseBridge()
+    private var subscriptions: Set<AnyCancellable> = []
+    private var physicalSize = CGSize(width: 1920, height: 1080)
+
+    var sensitivity: Double {
+        get { prefs.values.sensitivity }
+        set { prefs.update { $0.sensitivity = newValue } }
+    }
 
     /// nil = închis; altfel, categoriile afișate.
     @Published private(set) var launchpad: [AppCategory]?
@@ -37,6 +60,21 @@ final class DesktopStore: ObservableObject {
            let saved = try? JSONDecoder().decode([PinnedSite].self, from: data) {
             pinned = saved
         }
+        if let data = UserDefaults.standard.data(forKey: "storeApps"),
+           let saved = try? JSONDecoder().decode([StoreApp].self, from: data) {
+            storeApps = saved
+        }
+        // Setările noi se văd imediat pe monitor.
+        prefs.$values.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            guard let self else { return }
+            self.objectWillChange.send()
+            self.webPool.applyStyle()
+            self.updateScreenSize(self.physicalSize)
+        }.store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveSession() }
+        }.store(in: &subscriptions)
+        mouse.start(self)
         IconStore.shared.load(allApps)
         webPool.onPopup = { [weak self] id, url in self?.openPopup(id, url) }
         webPool.onClose = { [weak self] id in self?.close(id) }
@@ -47,11 +85,11 @@ final class DesktopStore: ObservableObject {
         gamepad.start()
     }
 
-    var allApps: [DockApp] { Catalog.apps + pinned.map(Catalog.app(for:)) }
+    var allApps: [DockApp] { Catalog.apps + storeApps.map { Catalog.app(for: $0) } + pinned.map { Catalog.app(for: $0) } }
 
     /// Pictogramele fixe, plus aplicațiile deschise care nu sunt fixate.
     var dockApps: [DockApp] {
-        var result = Catalog.dockIDs.compactMap(Catalog.app)
+        var result = Catalog.dockIDs.compactMap { Catalog.app($0) }
         var seen = Set(result.map(\.id))
         for window in windows where seen.insert(window.appID).inserted {
             if let app = openApps[window.appID] { result.append(app) }
@@ -60,12 +98,52 @@ final class DesktopStore: ObservableObject {
     }
 
     var homeLayout: HomeLayout {
-        HomeLayout(apps: allApps.filter { !Catalog.dockIDs.contains($0.id) }, screen: screenSize)
+        HomeLayout(apps: allApps.filter { !Catalog.dockIDs.contains($0.id) }, top: widgetLayout.bottom + 34,
+                   iconSize: prefs.values.iconSize, screen: screenSize)
+    }
+
+    var widgetLayout: WidgetLayout { WidgetLayout(ids: prefs.values.widgets, screen: screenSize) }
+
+    func toggleWidget(_ id: String) {
+        prefs.update { values in
+            if values.widgets.contains(id) { values.widgets.removeAll { $0 == id } } else { values.widgets.append(id) }
+        }
+    }
+
+    func addStoreApp(_ app: StoreApp) {
+        guard !storeApps.contains(where: { $0.id == app.id }) else { return }
+        storeApps.append(app)
+        saveStoreApps()
+        notify("\(app.name) e pe ecranul principal")
+    }
+
+    func removeStoreApp(_ id: Int) {
+        storeApps.removeAll { $0.id == id }
+        saveStoreApps()
+    }
+
+    private func saveStoreApps() {
+        IconStore.shared.load(allApps)
+        if let data = try? JSONEncoder().encode(storeApps) { UserDefaults.standard.set(data, forKey: "storeApps") }
+    }
+
+    func isMuted(_ id: UUID) -> Bool { webPool.mutedIDs.contains(id) }
+    func toggleMute(_ id: UUID) { webPool.setMuted(id, !isMuted(id)) }
+
+    func notify(_ text: String) {
+        toast = text
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if toast == text { toast = nil }
+        }
     }
 
     /// Ca gestul Acasă din iOS: ascunde tot și arată ecranul principal.
     func goHome() {
         launchpad = nil
+        menu = nil
+        searchText = nil
+        for id in windows.filter(\.isFullscreen).map(\.id) { toggleFullscreen(id) }
         for window in windows { mutate(window.id) { $0.isMinimized = true } }
         focusedID = nil
     }
@@ -90,12 +168,13 @@ final class DesktopStore: ObservableObject {
         case move(UUID)
         case resize(UUID)
         case web(UUID)
+        case widget(String)
     }
     private var drag: DragMode = .none
     private var dragDistance: CGFloat = 0
     private var lastHover = Date.distantPast
 
-    private let scrollSpeed: CGFloat = 1.6
+    private var scrollSpeed: CGFloat { prefs.values.scrollSpeed * (prefs.values.naturalScroll ? 1 : -1) }
 
     private var cursor: CGPoint {
         get { pointer.position }
@@ -108,19 +187,75 @@ final class DesktopStore: ObservableObject {
         isExternalConnected = true
         updateScreenSize(size)
         cursor = CGPoint(x: screenSize.width / 2, y: screenSize.height / 2)
-        if windows.isEmpty, let help = Catalog.app("about") {
+        guard windows.isEmpty else { return }
+        if prefs.values.restore, restoreSession() { return }
+        if !UserDefaults.standard.bool(forKey: "welcomed"), let help = Catalog.app("about") {
+            UserDefaults.standard.set(true, forKey: "welcomed")
             open(app: help)
         }
     }
 
     func externalDisplayDisconnected() {
         isExternalConnected = false
+        saveSession()
     }
 
+    /// Primește mărimea reală a monitorului; desktopul lucrează la mărimea împărțită la scară.
     func updateScreenSize(_ size: CGSize) {
-        guard size.width > 0, size.height > 0, size != screenSize else { return }
-        screenSize = size
+        guard size.width > 0, size.height > 0 else { return }
+        physicalSize = size
+        let scaled = CGSize(width: size.width / prefs.values.scale, height: size.height / prefs.values.scale)
+        guard scaled != screenSize else { return }
+        screenSize = scaled
         clampCursor()
+        let area = Layout.workArea(screen: scaled, dockCount: 1)
+        for index in windows.indices {
+            if windows[index].isFullscreen {
+                windows[index].frame = fullscreenFrame
+                continue
+            }
+            // Nicio fereastră nu rămâne în afara ecranului micșorat.
+            var frame = windows[index].frame
+            frame.size.width = min(frame.width, area.width)
+            frame.size.height = min(frame.height, area.height)
+            frame.origin.x = min(max(frame.minX, area.minX), area.maxX - frame.width)
+            frame.origin.y = min(max(frame.minY, area.minY), area.maxY - frame.height)
+            windows[index].frame = frame
+        }
+    }
+
+    // MARK: - Sesiunea
+
+    private struct SavedWindow: Codable {
+        let appID: String
+        let url: URL?
+        let frame: CGRect
+        let isMinimized: Bool
+    }
+
+    private func saveSession() {
+        let saved = windows.sorted { $0.z < $1.z }.compactMap { window -> SavedWindow? in
+            guard window.appID != "popup", !window.appID.hasPrefix("file:") else { return nil }
+            let url = window.kind == .web ? webPool.existing(for: window.id)?.url : nil
+            return SavedWindow(appID: window.appID, url: url, frame: window.windowedFrame ?? window.frame, isMinimized: window.isMinimized)
+        }
+        if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: "session") }
+    }
+
+    private func restoreSession() -> Bool {
+        guard let data = UserDefaults.standard.data(forKey: "session"),
+              let saved = try? JSONDecoder().decode([SavedWindow].self, from: data) else { return false }
+        for item in saved.prefix(8) {
+            guard let app = allApps.first(where: { $0.id == item.appID }) else { continue }
+            let id = UUID()
+            open(app: app, url: item.url, id: id)
+            mutate(id) {
+                $0.frame = item.frame.intersection(CGRect(origin: .zero, size: screenSize)).width > 200 ? item.frame : $0.frame
+                $0.isMinimized = item.isMinimized
+            }
+        }
+        focusTopVisible()
+        return !windows.isEmpty
     }
 
     // MARK: - Interogări pentru UI
@@ -147,7 +282,7 @@ final class DesktopStore: ObservableObject {
 
     /// Anunță pagina de sub cursor că mouse-ul s-a mișcat (meniuri la hover, desen etc.).
     private func hover() {
-        guard launchpad == nil, Date().timeIntervalSince(lastHover) > 0.04,
+        guard launchpad == nil, menu == nil, searchText == nil, Date().timeIntervalSince(lastHover) > 0.04,
               let window = topWindow(at: cursor), let web = webPool.existing(for: window.id),
               let point = contentPoint(in: window) else { return }
         lastHover = Date()
@@ -160,13 +295,40 @@ final class DesktopStore: ObservableObject {
         return y >= 0 ? CGPoint(x: cursor.x - window.frame.minX, y: y) : nil
     }
 
+    var isFullscreen: Bool { focusedWindow?.isFullscreen == true }
+
+    /// Joc pe tot ecranul: tastele merg direct la joc, cu apăsare și ridicare.
+    var wantsRawKeys: Bool {
+        guard let window = focusedWindow, window.isFullscreen, menu == nil, searchText == nil else { return false }
+        return openApps[window.appID]?.category == .games
+    }
+
     func primaryClick() {
         let p = cursor
 
+        if let open = menu {
+            menu = nil
+            if let index = open.items.indices.first(where: { open.rowFrame($0).contains(p) }) { open.items[index].action() }
+            return
+        }
+        if searchText != nil {
+            let results = searchResults
+            let frame = SearchLayout.frame(results: results.count, screen: screenSize)
+            if let index = results.indices.first(where: { SearchLayout.rowFrame($0, in: frame).contains(p) }) {
+                searchText = nil
+                results[index].action()
+            } else if !frame.contains(p) {
+                searchText = nil
+            }
+            return
+        }
+
+        if !isFullscreen {
         for (index, app) in dockApps.enumerated()
         where Layout.dockItemFrame(index: index, count: dockApps.count, screen: screenSize).contains(p) {
             activate(app: app)
             return
+        }
         }
 
         if launchpad != nil {
@@ -177,11 +339,23 @@ final class DesktopStore: ObservableObject {
             return
         }
 
-        if p.y < Layout.menuBarHeight { return }
+        if p.y < Layout.menuBarHeight, !isFullscreen {
+            if p.x > screenSize.width - 56 {
+                toggleSearch()
+            } else if p.x > screenSize.width - 230, let settings = Catalog.app("settings") {
+                activate(app: settings)
+            }
+            return
+        }
 
         guard let window = topWindow(at: p) else {
             focusedID = nil
-            if let item = homeLayout.items.first(where: { $0.frame.contains(p) }) { activate(app: item.app) }
+            if let item = homeLayout.items.first(where: { $0.frame.contains(p) }) {
+                activate(app: item.app)
+            } else if let widget = widgetLayout.items.first(where: { $0.frame.contains(p) }) {
+                let target = ["photo": "photos", "notes": "notes", "weather": "widgets", "battery": "settings", "system": "tasks"][widget.id]
+                if let app = target.flatMap({ Catalog.app($0) }) { activate(app: app) }
+            }
             return
         }
         focus(window.id)
@@ -199,7 +373,7 @@ final class DesktopStore: ObservableObject {
 
         let point = CGPoint(x: local.x, y: local.y - Layout.titleBarHeight)
         switch window.kind {
-        case .web:
+        case .web, .system:
             if let web = webPool.existing(for: window.id) {
                 WebInput.click(web, at: point, viewSize: window.contentSize)
             }
@@ -209,9 +383,147 @@ final class DesktopStore: ObservableObject {
             UIApplication.shared.open(RemotePCContent.moonlight)
         case .wallpaper:
             WallpaperStore.shared.click(at: point, width: window.contentSize.width)
-        case .notes, .about, .launchpad:
+        case .notes, .about, .launchpad, .storeApp:
             break
         }
+    }
+
+    // MARK: - Click dreapta
+
+    func showMenu(_ items: [MenuItem]) {
+        menu = DesktopMenu(items: items, at: cursor, screen: screenSize)
+    }
+
+    func secondaryClick() {
+        let p = cursor
+        menu = nil
+        searchText = nil
+        guard launchpad == nil else { return }
+
+        if !isFullscreen, let index = dockApps.indices.first(where: {
+            Layout.dockItemFrame(index: $0, count: dockApps.count, screen: screenSize).contains(p)
+        }) {
+            let app = dockApps[index]
+            let open = windows.filter { $0.appID == app.id }
+            var items = [MenuItem(title: "Deschide", symbol: "arrow.up.forward.app") { self.activate(app: app) }]
+            if app.kind == .web { items.append(MenuItem(title: "Fereastră nouă", symbol: "plus.square.on.square") { self.open(app: app) }) }
+            if !open.isEmpty {
+                items.append(MenuItem(title: "Închide", symbol: "xmark", isDestructive: true) { open.forEach { self.close($0.id) } })
+            }
+            return showMenu(items)
+        }
+
+        guard let window = topWindow(at: p) else { return showHomeMenu(at: p) }
+        focus(window.id)
+        guard let point = contentPoint(in: window), let web = webPool.existing(for: window.id), window.kind == .web else {
+            return showWindowMenu(window)
+        }
+        WebInput.secondaryClick(web, at: point, viewSize: window.contentSize) { info in
+            guard info["handled"] as? Bool != true else { return }
+            self.showPageMenu(web, info)
+        }
+    }
+
+    private func showHomeMenu(at p: CGPoint) {
+        if let item = homeLayout.items.first(where: { $0.frame.contains(p) }) {
+            var items = [MenuItem(title: "Deschide", symbol: "arrow.up.forward.app") { self.activate(app: item.app) }]
+            if let app = storeApps.first(where: { "store:\($0.id)" == item.app.id }) {
+                items.append(MenuItem(title: "Elimină de pe ecran", symbol: "minus.circle", isDestructive: true) { self.removeStoreApp(app.id) })
+            } else if let site = pinned.first(where: { $0.id == item.app.id }) {
+                items.append(MenuItem(title: "Elimină de pe ecran", symbol: "minus.circle", isDestructive: true) { self.unpin(site) })
+            }
+            return showMenu(items)
+        }
+        if let widget = widgetLayout.items.first(where: { $0.frame.contains(p) }) {
+            return showMenu([
+                MenuItem(title: "Alege widget-uri", symbol: "square.grid.2x2") { self.openSystem("widgets") },
+                MenuItem(title: "Elimină widget-ul", symbol: "minus.circle", isDestructive: true) { self.toggleWidget(widget.id) },
+            ])
+        }
+        showMenu([
+            MenuItem(title: "Schimbă fundalul", symbol: "photo.artframe") { self.openSystem("wallpaper") },
+            MenuItem(title: "Adaugă widget-uri", symbol: "square.grid.2x2") { self.openSystem("widgets") },
+            MenuItem(title: "Adaugă aplicații", symbol: "plus.app") { self.openSystem("store") },
+            MenuItem(title: "Setări", symbol: "gearshape") { self.openSystem("settings") },
+        ])
+    }
+
+    private func openSystem(_ id: String) {
+        if let app = Catalog.app(id) { activate(app: app) }
+    }
+
+    private func showWindowMenu(_ window: DesktopWindow) {
+        let id = window.id
+        var items = [
+            MenuItem(title: "Jumătatea stângă", symbol: "rectangle.lefthalf.filled") { self.snap(id, to: .left) },
+            MenuItem(title: "Jumătatea dreaptă", symbol: "rectangle.righthalf.filled") { self.snap(id, to: .right) },
+            MenuItem(title: window.restoreFrame == nil ? "Mărește" : "Mărime normală", symbol: "rectangle.fill") { self.toggleMaximize(id) },
+            MenuItem(title: window.isFullscreen ? "Ieși din ecran complet" : "Ecran complet", symbol: "arrow.up.left.and.arrow.down.right") { self.toggleFullscreen(id) },
+        ]
+        if window.kind == .web {
+            let muted = isMuted(id)
+            items.append(MenuItem(title: muted ? "Pornește sunetul" : "Oprește sunetul", symbol: muted ? "speaker.wave.2" : "speaker.slash") { self.toggleMute(id) })
+        }
+        items.append(MenuItem(title: "Închide", symbol: "xmark", isDestructive: true) { self.close(id) })
+        showMenu(items)
+    }
+
+    private func showPageMenu(_ web: WKWebView, _ info: [String: Any]) {
+        var items: [MenuItem] = []
+        if let link = (info["link"] as? String).flatMap(URL.init(string:)), link.scheme == "https" || link.scheme == "http" {
+            items.append(MenuItem(title: "Deschide în fereastră nouă", symbol: "plus.square.on.square") { self.open(app: self.browserApp, url: link) })
+            items.append(MenuItem(title: "Copiază linkul", symbol: "link") { UIPasteboard.general.url = link })
+        }
+        if let image = (info["image"] as? String).flatMap(URL.init(string:)), image.scheme == "https" || image.scheme == "http" {
+            items.append(MenuItem(title: "Salvează imaginea", symbol: "square.and.arrow.down") {
+                web.startDownload(using: URLRequest(url: image)) { $0.delegate = self.webPool }
+            })
+        }
+        if let text = info["text"] as? String, !text.isEmpty {
+            items.append(MenuItem(title: "Copiază", symbol: "doc.on.doc") { UIPasteboard.general.string = text })
+        }
+        if web.canGoBack { items.append(MenuItem(title: "Înapoi", symbol: "chevron.left") { web.goBack() }) }
+        items.append(MenuItem(title: "Lipește", symbol: "doc.on.clipboard") {
+            if let text = UIPasteboard.general.string { WebInput.insert(text, into: web) }
+        })
+        items.append(MenuItem(title: "Reîncarcă", symbol: "arrow.clockwise") { web.reload() })
+        showMenu(items)
+    }
+
+    // MARK: - Căutare
+
+    func toggleSearch() {
+        menu = nil
+        launchpad = nil
+        searchIndex = 0
+        searchText = searchText == nil ? "" : nil
+        if searchText != nil { keyboardRequests += 1 }
+    }
+
+    var searchResults: [SearchResult] {
+        guard let text = searchText?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return [] }
+        let matches = allApps.filter { $0.name.localizedStandardContains(text) }
+            .sorted { a, b in
+                let first = a.name.lowercased().hasPrefix(text.lowercased()), second = b.name.lowercased().hasPrefix(text.lowercased())
+                return first && !second
+            }
+        var results = matches.prefix(5).map { app in
+            SearchResult(id: app.id, title: app.name, subtitle: "Aplicație", app: app) { self.activate(app: app) }
+        }
+        if let url = URL.fromUserInput(text) {
+            let isSearch = url.host() == "www.google.com" && url.path() == "/search"
+            results.append(SearchResult(id: "web", title: text, subtitle: isSearch ? "Caută pe Google" : "Deschide site-ul", app: nil) {
+                self.open(app: self.browserApp, url: url)
+            })
+        }
+        return results
+    }
+
+    private func editSearch(_ change: (inout String) -> Void) {
+        guard var text = searchText else { return }
+        change(&text)
+        searchText = text
+        searchIndex = 0
     }
 
     // MARK: - Drag (ține apăsat pe trackpad și trage)
@@ -221,10 +533,14 @@ final class DesktopStore: ObservableObject {
         dragDistance = 0
         drag = .none
         let p = cursor
-        guard launchpad == nil, p.y >= Layout.menuBarHeight, let window = topWindow(at: p) else { return }
+        guard launchpad == nil, menu == nil, searchText == nil, p.y >= Layout.menuBarHeight || isFullscreen else { return }
+        guard let window = topWindow(at: p) else {
+            if let widget = widgetLayout.items.first(where: { $0.frame.contains(p) }) { drag = .widget(widget.id) }
+            return
+        }
         focus(window.id)
         let local = CGPoint(x: p.x - window.frame.minX, y: p.y - window.frame.minY)
-        if local.x > window.frame.width - Layout.resizeHandle,
+        if !window.isFullscreen, local.x > window.frame.width - Layout.resizeHandle,
            local.y > window.frame.height - Layout.resizeHandle {
             drag = .resize(window.id)
         } else if local.y < Layout.titleBarHeight {
@@ -243,11 +559,19 @@ final class DesktopStore: ObservableObject {
 
         switch drag {
         case .move(let id):
+            guard dragDistance > 4 else { return }
             mutate(id) { w in
+                if let old = w.restoreFrame {
+                    // O fereastră lipită revine la mărimea ei, sub cursor.
+                    let ratio = (cursor.x - w.frame.minX) / max(w.frame.width, 1)
+                    w.frame = CGRect(x: cursor.x - old.width * ratio, y: w.frame.minY, width: old.width, height: old.height)
+                    w.restoreFrame = nil
+                }
                 w.frame.origin.x += d.x
                 w.frame.origin.y = max(Layout.menuBarHeight, w.frame.origin.y + d.y)
-                w.restoreFrame = nil
             }
+            let zone = prefs.values.snap ? snapZone(at: cursor).map(snapFrame) : nil
+            if zone != snapPreview { snapPreview = zone }
         case .resize(let id):
             mutate(id) { w in
                 w.frame.size.width = max(Layout.minWindowSize.width, w.frame.width + d.x)
@@ -256,6 +580,16 @@ final class DesktopStore: ObservableObject {
             }
         case .web(let id):
             webDrag(.move, id)
+        case .widget(let id):
+            guard dragDistance > 6 else { return }
+            draggedWidget = id
+            if let over = widgetLayout.items.first(where: { $0.frame.contains(cursor) })?.id, over != id {
+                prefs.update { values in
+                    guard let from = values.widgets.firstIndex(of: id), let to = values.widgets.firstIndex(of: over) else { return }
+                    values.widgets.remove(at: from)
+                    values.widgets.insert(id, at: to)
+                }
+            }
         case .none:
             break
         }
@@ -269,27 +603,116 @@ final class DesktopStore: ObservableObject {
     }
 
     func endDrag() {
-        var wasPlainHold = false
         switch drag {
-        case .none:
-            wasPlainHold = true
         case .web(let id):
             webDrag(.up, id)
-            wasPlainHold = true
-        case .move, .resize:
+        case .move(let id):
+            if let frame = snapPreview {
+                mutate(id) {
+                    $0.restoreFrame = $0.frame
+                    $0.frame = frame
+                }
+            }
+        case .none, .resize, .widget:
             break
         }
         drag = .none
+        snapPreview = nil
+        draggedWidget = nil
         pointer.isPressed = false
         // Ținut apăsat fără să miști = click obișnuit.
-        if wasPlainHold, dragDistance < 6 {
-            primaryClick()
+        if dragDistance < 6 { primaryClick() }
+    }
+
+    // MARK: - Lipirea ferestrelor
+
+    enum SnapZone { case left, right, full, topLeft, topRight, bottomLeft, bottomRight }
+
+    private func snapZone(at p: CGPoint) -> SnapZone? {
+        let edge: CGFloat = 6, corner = screenSize.height * 0.2
+        if p.x <= edge { return p.y < corner ? .topLeft : p.y > screenSize.height - corner ? .bottomLeft : .left }
+        if p.x >= screenSize.width - edge - 1 { return p.y < corner ? .topRight : p.y > screenSize.height - corner ? .bottomRight : .right }
+        return p.y <= edge ? .full : nil
+    }
+
+    private func snapFrame(_ zone: SnapZone) -> CGRect {
+        let area = Layout.workArea(screen: screenSize, dockCount: 1), gap: CGFloat = 8
+        let half = CGSize(width: (area.width - gap) / 2, height: (area.height - gap) / 2)
+        let right = area.minX + half.width + gap, low = area.minY + half.height + gap
+        switch zone {
+        case .full: return area
+        case .left: return CGRect(x: area.minX, y: area.minY, width: half.width, height: area.height)
+        case .right: return CGRect(x: right, y: area.minY, width: half.width, height: area.height)
+        case .topLeft: return CGRect(origin: area.origin, size: half)
+        case .topRight: return CGRect(origin: CGPoint(x: right, y: area.minY), size: half)
+        case .bottomLeft: return CGRect(origin: CGPoint(x: area.minX, y: low), size: half)
+        case .bottomRight: return CGRect(origin: CGPoint(x: right, y: low), size: half)
         }
+    }
+
+    func snap(_ id: UUID, to zone: SnapZone) {
+        if windows.first(where: { $0.id == id })?.isFullscreen == true { toggleFullscreen(id) }
+        let frame = snapFrame(zone)
+        mutate(id) {
+            if $0.restoreFrame == nil { $0.restoreFrame = $0.frame }
+            $0.frame = frame
+        }
+    }
+
+    // Bara de titlu rămâne deasupra marginii de sus a ecranului.
+    private var fullscreenFrame: CGRect {
+        CGRect(x: 0, y: -Layout.titleBarHeight, width: screenSize.width, height: screenSize.height + Layout.titleBarHeight)
+    }
+
+    func toggleFullscreen(_ id: UUID) {
+        let full = fullscreenFrame
+        mutate(id) {
+            if let old = $0.windowedFrame {
+                $0.frame = old
+                $0.windowedFrame = nil
+            } else {
+                $0.windowedFrame = $0.frame
+                $0.frame = full
+                $0.isMinimized = false
+            }
+        }
+        focus(id)
+        if isFullscreen { notify("Ieși cu ⌃⌥F sau cu butonul Acasă de pe telefon") }
+    }
+
+    func reveal(_ id: UUID) {
+        launchpad = nil
+        mutate(id) { $0.isMinimized = false }
+        focus(id)
+    }
+
+    /// Scurtăturile PocketDesk. Întoarce true dacă tasta a fost folosită.
+    private func handleShortcut(_ key: KeyStroke) -> Bool {
+        if key.option, !key.control, !key.command, key.name == "Tab" {
+            // Cea mai veche fereastră vine în față, deci Tab repetat trece prin toate.
+            if let next = windows.filter({ $0.id != focusedID }).min(by: { $0.z < $1.z }) { reveal(next.id) }
+            return true
+        }
+        guard key.control, key.option else { return false }
+        let id = focusedWindow?.id
+        switch key.code {
+        case "Space": toggleSearch()
+        case "KeyH": goHome()
+        case "ArrowLeft": if let id { snap(id, to: .left) }
+        case "ArrowRight": if let id { snap(id, to: .right) }
+        case "ArrowUp": if let id { snap(id, to: .full) }
+        case "ArrowDown": if let id { minimize(id) }
+        case "KeyF": if let id { toggleFullscreen(id) }
+        case "KeyW": if let id { close(id) }
+        default: return false
+        }
+        return true
     }
 
     // MARK: - Scroll (două degete)
 
     func scroll(by translation: CGPoint) {
+        menu = nil
         if launchpad != nil {
             let limit = max(0, launchpadLayout.contentHeight - Layout.dockFrame(count: 1, screen: screenSize).minY)
             launchpadScroll = min(max(0, launchpadScroll - translation.y * scrollSpeed), limit)
@@ -300,7 +723,6 @@ final class DesktopStore: ObservableObject {
             return
         }
         guard let window = topWindow(at: cursor),
-              window.kind == .web,
               let web = webPool.existing(for: window.id) else { return }
         let local = CGPoint(x: cursor.x - window.frame.minX,
                             y: cursor.y - window.frame.minY - Layout.titleBarHeight)
@@ -312,9 +734,19 @@ final class DesktopStore: ObservableObject {
     // MARK: - Tastatură
 
     func type(_ text: String) {
+        if searchText != nil {
+            if text == "\n" {
+                let results = searchResults, index = searchIndex
+                searchText = nil
+                if results.indices.contains(index) { results[index].action() }
+            } else {
+                editSearch { $0 += text }
+            }
+            return
+        }
         guard let window = focusedWindow else { return }
         switch window.kind {
-        case .web:
+        case .web, .system:
             guard let web = webPool.existing(for: window.id) else { return }
             if text == "\n" {
                 WebInput.pressEnter(web)
@@ -323,25 +755,41 @@ final class DesktopStore: ObservableObject {
             }
         case .notes:
             notesText += text
-        case .about, .photos, .remotePC, .wallpaper, .launchpad:
+        case .about, .photos, .remotePC, .wallpaper, .launchpad, .storeApp:
             break
         }
     }
 
     func backspace() {
+        if searchText != nil { return editSearch { _ = $0.popLast() } }
         guard let window = focusedWindow else { return }
         switch window.kind {
-        case .web:
+        case .web, .system:
             if let web = webPool.existing(for: window.id) { WebInput.backspace(web) }
         case .notes:
             if !notesText.isEmpty { notesText.removeLast() }
-        case .about, .photos, .remotePC, .wallpaper, .launchpad:
+        case .about, .photos, .remotePC, .wallpaper, .launchpad, .storeApp:
             break
         }
     }
 
     /// Săgeți, Esc și Tab de la o tastatură fizică.
     func press(_ key: KeyStroke, down: Bool) {
+        if down, handleShortcut(key) { return }
+        if menu != nil {
+            if down, key.name == "Escape" { menu = nil }
+            return
+        }
+        if searchText != nil {
+            guard down else { return }
+            switch key.name {
+            case "Escape": searchText = nil
+            case "ArrowDown": searchIndex = min(searchIndex + 1, max(0, searchResults.count - 1))
+            case "ArrowUp": searchIndex = max(0, searchIndex - 1)
+            default: break
+            }
+            return
+        }
         if launchpad != nil {
             if down, key.name == "Escape" { launchpad = nil }
             return
@@ -387,6 +835,16 @@ final class DesktopStore: ObservableObject {
             let title = web.title ?? ""
             pinned.append(PinnedSite(name: title.isEmpty ? (url.host() ?? "Pagină") : title, url: url))
         }
+        savePinned()
+        notify(pinned.contains { $0.url == url } ? "Adăugat pe ecranul principal" : "Scos de pe ecranul principal")
+    }
+
+    private func unpin(_ site: PinnedSite) {
+        pinned.removeAll { $0.id == site.id }
+        savePinned()
+    }
+
+    private func savePinned() {
         IconStore.shared.load(allApps)
         if let data = try? JSONEncoder().encode(pinned) {
             UserDefaults.standard.set(data, forKey: Self.pinnedKey)
@@ -426,12 +884,24 @@ final class DesktopStore: ObservableObject {
             return
         }
         launchpad = nil
+        if app.kind == .storeApp {
+            if let url = app.url { UIApplication.shared.open(url) }
+            return
+        }
         if let existing = windows.last(where: { $0.appID == app.id }) {
-            mutate(existing.id) { $0.isMinimized = false }
-            focus(existing.id)
+            reveal(existing.id)
         } else {
             open(app: app)
         }
+    }
+
+    /// Deschide un fișier pe care îl știe WebKit: PDF, imagini, video, documente Office.
+    func openFile(_ url: URL) {
+        let known: Set<String> = ["pdf", "png", "jpg", "jpeg", "gif", "webp", "heic", "svg", "txt", "md", "csv", "json", "html", "htm",
+                                  "mp4", "mov", "m4v", "mp3", "m4a", "wav", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "rtf", "pages", "numbers", "key"]
+        guard known.contains(url.pathExtension.lowercased()) else { return notify("Nu știu să deschid acest fișier. Folosește Trimite.") }
+        open(app: DockApp(id: "file:" + url.lastPathComponent, name: url.lastPathComponent, symbol: "doc.fill",
+                          color: Catalog.hex(0x2E9BF0), url: nil, kind: .web), url: url)
     }
 
     /// Fereastra unui pop-up; pagina ei e creată deja de WebKit.
@@ -444,7 +914,10 @@ final class DesktopStore: ObservableObject {
         let area = Layout.workArea(screen: screenSize, dockCount: dockApps.count)
         let size: CGSize
         switch app.kind {
-        case .web, .photos, .launchpad:
+        case .system:
+            size = app.id == "calc" ? CGSize(width: 380, height: min(560, area.height))
+                : CGSize(width: min(980, area.width * 0.8), height: min(680, area.height * 0.88))
+        case .web, .photos, .launchpad, .storeApp:
             size = CGSize(width: min(1180, area.width * 0.72), height: min(800, area.height * 0.88))
         case .wallpaper:
             size = CGSize(width: min(780, area.width * 0.8), height: min(520, area.height * 0.85))
@@ -466,6 +939,7 @@ final class DesktopStore: ObservableObject {
         windows.append(window)
         focusedID = window.id
         if app.kind == .photos { gallery.start() }
+        if app.kind == .system { webPool.systemView(for: id, page: app.id) }
 
         if app.kind == .web {
             let web = webPool.webView(for: id)
@@ -473,7 +947,10 @@ final class DesktopStore: ObservableObject {
                 let title = web.title ?? ""
                 Task { @MainActor in self?.setTitle(title, for: id) }
             }
-            if let target = url ?? app.url { web.load(URLRequest(url: target)) }
+            if let target = url ?? app.url {
+                // Un fișier local primește acces doar la el însuși.
+                if target.isFileURL { web.loadFileURL(target, allowingReadAccessTo: target) } else { web.load(URLRequest(url: target)) }
+            }
         }
     }
 
@@ -492,6 +969,7 @@ final class DesktopStore: ObservableObject {
 
     func toggleMaximize(_ id: UUID) {
         let area = Layout.workArea(screen: screenSize, dockCount: dockApps.count)
+        if windows.first(where: { $0.id == id })?.isFullscreen == true { return toggleFullscreen(id) }
         mutate(id) { w in
             if let restore = w.restoreFrame {
                 w.frame = restore
@@ -506,7 +984,7 @@ final class DesktopStore: ObservableObject {
     // MARK: - Ajutătoare
 
     private func setTitle(_ title: String, for id: UUID) {
-        guard !title.isEmpty else { return }
+        guard !title.isEmpty, windows.first(where: { $0.id == id })?.appID.hasPrefix("file:") != true else { return }
         mutate(id) { $0.title = title }
     }
 

@@ -7,6 +7,10 @@ enum WindowKind: Equatable {
     case photos
     case remotePC
     case wallpaper
+    /// Pagină de sistem (Setări, Fișiere...), desenată din system.html.
+    case system
+    /// Aplicație de pe iPhone: se deschide în afara PocketDesk.
+    case storeApp
     /// Nu e o fereastră: deschide grila cu toate aplicațiile.
     case launchpad
 }
@@ -21,6 +25,9 @@ struct DesktopWindow: Identifiable, Equatable {
     var isMinimized = false
     /// Cadrul de dinainte de maximizare (nil = fereastra nu e maximizată).
     var restoreFrame: CGRect?
+    /// Cadrul de dinainte de ecranul complet (nil = fereastră normală).
+    var windowedFrame: CGRect?
+    var isFullscreen: Bool { windowedFrame != nil }
 
     var contentSize: CGSize {
         CGSize(width: frame.width, height: max(frame.height - Layout.titleBarHeight, 0))
@@ -29,12 +36,14 @@ struct DesktopWindow: Identifiable, Equatable {
 
 /// Geometria desktopului. Atât desenarea, cât și hit-testing-ul folosesc
 /// aceleași funcții, ca un click să cadă exact unde se vede elementul.
+@MainActor
 enum Layout {
     static let menuBarHeight: CGFloat = 34
     static let titleBarHeight: CGFloat = 40
     static let windowCorner: CGFloat = 22
 
-    static let dockIcon: CGFloat = 64
+    /// Se schimbă din Setări.
+    static var dockIcon: CGFloat = 64
     static let dockSpacing: CGFloat = 16
     static let dockPadding: CGFloat = 13
     static let dockBottomMargin: CGFloat = 14

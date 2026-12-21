@@ -36,11 +36,16 @@ struct PhoneControlView: View {
             KeyCaptureRepresentable(isActive: $keyboardOn,
                                     onInsert: { store.type($0) },
                                     onDelete: { store.backspace() },
-                                    onKey: { store.press($0, down: $1) })
+                                    onKey: { store.press($0, down: $1) },
+                                    wantsRawKeys: { store.wantsRawKeys })
                 .frame(width: 1, height: 1)
                 .opacity(0.01)
         )
         .preferredColorScheme(.dark)
+        .onChange(of: store.keyboardRequests) { _, _ in
+            addressFocused = false
+            keyboardOn = true
+        }
         .onChange(of: addressFocused) { _, focused in
             if focused { keyboardOn = false }
         }
@@ -55,12 +60,12 @@ struct PhoneControlView: View {
                 .font(.system(size: 28, weight: .bold))
             Spacer()
             if store.isExternalConnected {
-                Button { store.openWallpaper() } label: {
-                    Image(systemName: "photo.artframe").font(.system(size: 15, weight: .semibold)).frame(width: 34, height: 34)
+                Button { if let app = Catalog.app("settings") { store.activate(app: app) } } label: {
+                    Image(systemName: "gearshape.fill").font(.system(size: 15, weight: .semibold)).frame(width: 34, height: 34)
                 }
                 .buttonStyle(.plain)
                 .glass(Circle(), interactive: true)
-                .accessibilityLabel("Schimbă fundalul")
+                .accessibilityLabel("Setări")
             }
             HStack(spacing: 6) {
                 Circle()
@@ -99,8 +104,9 @@ struct PhoneControlView: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             toolButton("house.fill", label: "Ecranul principal") { store.goHome() }
+            toolButton("magnifyingglass", label: "Caută") { store.toggleSearch() }
             toolButton("chevron.left", label: "Înapoi") { store.goBack() }
             toolButton("arrow.clockwise", label: "Reîncarcă") { store.reload() }
             toolButton("plus.square.on.square", label: "Fereastră nouă") { store.newBrowserWindow() }

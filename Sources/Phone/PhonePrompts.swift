@@ -47,6 +47,10 @@ final class PhonePrompts: NSObject {
         present(sheet) { finish(nil) }
     }
 
+    func share(_ url: URL) {
+        present(UIActivityViewController(activityItems: [url], applicationActivities: nil)) {}
+    }
+
     /// O singură imagine, direct din Poze.
     func pickPhoto(completion: @escaping (URL?) -> Void) {
         guard fileCompletion == nil else { return completion(nil) }

@@ -16,7 +16,7 @@ struct TrackpadSurface: UIViewRepresentable {
 /// Gesturi:
 /// - un deget: mișcă cursorul (cu accelerație)
 /// - atingere: click
-/// - două degete: scroll
+/// - două degete: scroll; atingere cu două degete: click dreapta
 /// - ține apăsat ~0,35 s, apoi trage: drag (mută / redimensionează ferestre)
 final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
     private let store: DesktopStore
@@ -46,7 +46,10 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         hold.minimumPressDuration = 0.35
         hold.allowableMovement = 10
 
-        for recognizer in [move, scroll, tap, hold] {
+        let secondary = UITapGestureRecognizer(target: self, action: #selector(handleSecondaryTap(_:)))
+        secondary.numberOfTouchesRequired = 2
+
+        for recognizer in [move, scroll, tap, secondary, hold] {
             recognizer.delegate = self
             addGestureRecognizer(recognizer)
         }
@@ -58,7 +61,7 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
 
     private func addHint() {
         let label = UILabel()
-        label.text = "Trackpad\nun deget: cursor · atinge: click\ndouă degete: scroll · ține și trage: mută"
+        label.text = "Trackpad\nun deget: cursor · atinge: click\ndouă degete: scroll sau click dreapta\nține și trage: mută"
         label.numberOfLines = 0
         label.textAlignment = .center
         label.font = .systemFont(ofSize: 13, weight: .medium)
@@ -100,6 +103,12 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
         store.primaryClick()
     }
 
+    @objc private func handleSecondaryTap(_ gesture: UITapGestureRecognizer) {
+        guard gesture.state == .ended else { return }
+        heavyHaptic.impactOccurred()
+        store.secondaryClick()
+    }
+
     @objc private func handleHold(_ gesture: UILongPressGestureRecognizer) {
         let point = gesture.location(in: self)
         switch gesture.state {
@@ -131,12 +140,14 @@ final class KeyCaptureView: UIView, UIKeyInput {
     var onInsert: ((String) -> Void)?
     var onDelete: (() -> Void)?
     var onKey: ((KeyStroke, Bool) -> Void)?
+    /// Într-un joc pe tot ecranul toate tastele trec ca apăsare/ridicare, nu ca text.
+    var wantsRawKeys: () -> Bool = { false }
 
     var hasText: Bool { true }
     override var canBecomeFirstResponder: Bool { true }
 
-    func insertText(_ text: String) { onInsert?(text) }
-    func deleteBackward() { onDelete?() }
+    func insertText(_ text: String) { if !wantsRawKeys() { onInsert?(text) } }
+    func deleteBackward() { if !wantsRawKeys() { onDelete?() } }
 
     /// Trimise mereu: tastele pe care insertText nu le vede.
     private static let special: [UIKeyboardHIDUsage: (String, Int)] = [
@@ -156,15 +167,21 @@ final class KeyCaptureView: UIView, UIKeyInput {
         .keyboardReturnOrEnter: ("Enter", "Enter", 13), .keyboardDeleteOrBackspace: ("Backspace", "Backspace", 8),
         .keyboardSpacebar: (" ", "Space", 32),
     ]
+    private static let modifiers: [UIKeyboardHIDUsage: (String, String, Int)] = [
+        .keyboardLeftShift: ("Shift", "ShiftLeft", 16), .keyboardRightShift: ("Shift", "ShiftRight", 16),
+        .keyboardLeftControl: ("Control", "ControlLeft", 17), .keyboardLeftAlt: ("Alt", "AltLeft", 18),
+    ]
     private var repeater: Timer?
 
-    private static func stroke(_ key: UIKey) -> KeyStroke? {
+    private static func stroke(_ key: UIKey, raw everything: Bool) -> KeyStroke? {
         let flags = key.modifierFlags
-        let shortcut = flags.contains(.command) || flags.contains(.control)
+        let shortcut = everything || flags.contains(.command) || flags.contains(.control)
         var stroke: KeyStroke
         let raw = key.keyCode.rawValue
         if let (name, code) = special[key.keyCode] {
             stroke = KeyStroke(name: name, code: name, keyCode: code)
+        } else if everything, let (name, code, keyCode) = modifiers[key.keyCode] {
+            stroke = KeyStroke(name: name, code: code, keyCode: keyCode)
         } else if !shortcut {
             return nil
         } else if let (name, code, keyCode) = punctuation[key.keyCode] {
@@ -202,7 +219,7 @@ final class KeyCaptureView: UIView, UIKeyInput {
     /// Trimite tastele speciale și întoarce ce a rămas pentru sistem.
     private func forward(_ presses: Set<UIPress>, down: Bool) -> Set<UIPress> {
         presses.filter { press in
-            guard let key = press.key, let stroke = Self.stroke(key) else { return true }
+            guard let key = press.key, let stroke = Self.stroke(key, raw: wantsRawKeys()) else { return true }
             repeater?.invalidate()
             onKey?(stroke, down)
             // iOS nu repetă tastele ținute apăsat, deci o facem noi pentru săgeți și ștergere.
@@ -238,12 +255,14 @@ struct KeyCaptureRepresentable: UIViewRepresentable {
     let onInsert: (String) -> Void
     let onDelete: () -> Void
     let onKey: (KeyStroke, Bool) -> Void
+    let wantsRawKeys: () -> Bool
 
     func makeUIView(context: Context) -> KeyCaptureView {
         let view = KeyCaptureView()
         view.onInsert = onInsert
         view.onDelete = onDelete
         view.onKey = onKey
+        view.wantsRawKeys = wantsRawKeys
         return view
     }
 
@@ -251,6 +270,7 @@ struct KeyCaptureRepresentable: UIViewRepresentable {
         view.onInsert = onInsert
         view.onDelete = onDelete
         view.onKey = onKey
+        view.wantsRawKeys = wantsRawKeys
         let shouldBeActive = isActive
         DispatchQueue.main.async {
             if shouldBeActive, !view.isFirstResponder {
