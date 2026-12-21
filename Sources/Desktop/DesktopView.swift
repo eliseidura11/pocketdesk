@@ -155,7 +155,7 @@ struct DesktopWindowView: View {
         switch window.kind {
         case .web, .system:
             if let web = store.webView(for: window.id) {
-                WebViewHost(webView: web, scale: Preferences.shared.values.scale)
+                WebViewHost(webView: web)
             } else {
                 Color.black
             }

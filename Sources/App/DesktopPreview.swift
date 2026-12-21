@@ -37,6 +37,13 @@ enum DesktopPreview {
         return host
     }
 
+    /// Click la o poziție din fereastra activă.
+    private static func click(_ store: DesktopStore, _ x: CGFloat, _ y: CGFloat) {
+        guard let frame = store.focusedWindow?.frame else { return }
+        store.pointer.position = CGPoint(x: frame.minX + x, y: frame.minY + y)
+        store.primaryClick()
+    }
+
     private static func dock(_ id: String, _ store: DesktopStore) {
         let apps = store.dockApps
         guard let index = apps.firstIndex(where: { $0.id == id }) else { return }
@@ -79,8 +86,43 @@ enum DesktopPreview {
             store.type("li")
         case "scale":
             Preferences.shared.set("scale", 1.25)
+            Preferences.shared.set("dim", 0.0)
             if let app = Catalog.app("settings") { store.activate(app: app) }
-            // Trage un slider din pagină, cu cursorul nostru, după ce s-a încărcat.
+            // Click în meniul paginii, apoi trage slider-ul „Întunecare”, totul prin cursorul nostru.
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                click(store, 82, 166)
+                try? await Task.sleep(for: .seconds(1))
+                guard let frame = store.focusedWindow?.frame else { return }
+                store.pointer.position = CGPoint(x: frame.minX + frame.width - 285, y: frame.minY + 243)
+                store.beginDrag()
+                for _ in 0..<10 {
+                    store.dragMoved(by: CGPoint(x: 5, y: 0))
+                    try? await Task.sleep(for: .milliseconds(40))
+                }
+                store.endDrag()
+            }
+        case "asphalt":
+            if let app = Catalog.app("store") { store.activate(app: app) }
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                click(store, 300, 130)
+                try? await Task.sleep(for: .seconds(0.5))
+                store.type("asphalt")
+                store.type("\n")
+                try? await Task.sleep(for: .seconds(2.5))
+                click(store, (store.focusedWindow?.frame.width ?? 0) - 80, 262)
+            }
+        case "dragsnap":
+            if let app = Catalog.app("calc") { store.activate(app: app) }
+            guard let frame = store.focusedWindow?.frame else { return }
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                click(store, 60, 560 - 45 - 68 * 3)
+                store.pointer.position = CGPoint(x: frame.midX + 60, y: frame.minY + 12)
+                store.beginDrag()
+                for _ in 0..<12 { store.dragMoved(by: CGPoint(x: 60, y: 12)) }
+            }
         case "full":
             if let app = Catalog.app("lichess") { store.activate(app: app) }
             if let id = store.focusedID { store.toggleFullscreen(id) }

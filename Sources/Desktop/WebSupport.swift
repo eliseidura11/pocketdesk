@@ -184,34 +184,15 @@ final class WebViewPool: NSObject, WKUIDelegate, WKNavigationDelegate, WKDownloa
 /// Afișează în SwiftUI un WKWebView deja existent.
 struct WebViewHost: UIViewRepresentable {
     let webView: WKWebView
-    /// Mărimea interfeței. Pagina e desenată la rezoluția reală, ca textul să rămână clar.
-    let scale: CGFloat
-
-    final class Container: UIView {
-        var scale: CGFloat = 1 { didSet { if scale != oldValue { setNeedsLayout() } } }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            guard let web = subviews.first as? WKWebView else { return }
-            web.transform = .identity
-            web.bounds = CGRect(x: 0, y: 0, width: bounds.width * scale, height: bounds.height * scale)
-            web.center = CGPoint(x: bounds.midX, y: bounds.midY)
-            web.transform = CGAffineTransform(scaleX: 1 / scale, y: 1 / scale)
-            if web.pageZoom != scale { web.pageZoom = scale }
-        }
-    }
-
-    func makeUIView(context: Context) -> Container {
-        let container = Container()
-        container.scale = scale
+    func makeUIView(context: Context) -> UIView {
+        let container = UIView()
         container.backgroundColor = webView.isOpaque ? .white : .clear
         container.clipsToBounds = true
         attach(to: container)
         return container
     }
 
-    func updateUIView(_ container: Container, context: Context) {
-        container.scale = scale
+    func updateUIView(_ container: UIView, context: Context) {
         if webView.superview !== container {
             attach(to: container)
         }
@@ -219,8 +200,9 @@ struct WebViewHost: UIViewRepresentable {
 
     private func attach(to container: UIView) {
         webView.removeFromSuperview()
+        webView.frame = container.bounds
+        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(webView)
-        container.setNeedsLayout()
     }
 }
 
