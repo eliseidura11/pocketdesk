@@ -130,12 +130,42 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
 final class KeyCaptureView: UIView, UIKeyInput {
     var onInsert: ((String) -> Void)?
     var onDelete: (() -> Void)?
+    var onKey: ((SpecialKey, Bool) -> Void)?
 
     var hasText: Bool { true }
     override var canBecomeFirstResponder: Bool { true }
 
     func insertText(_ text: String) { onInsert?(text) }
     func deleteBackward() { onDelete?() }
+
+    private static let keys: [UIKeyboardHIDUsage: SpecialKey] = [
+        .keyboardLeftArrow: .left, .keyboardRightArrow: .right, .keyboardUpArrow: .up,
+        .keyboardDownArrow: .down, .keyboardEscape: .escape, .keyboardTab: .tab,
+    ]
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = forward(presses, down: true)
+        if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = forward(presses, down: false)
+        if !rest.isEmpty { super.pressesEnded(rest, with: event) }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = forward(presses, down: false)
+        if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
+    }
+
+    /// Trimite tastele speciale și întoarce ce a rămas pentru sistem.
+    private func forward(_ presses: Set<UIPress>, down: Bool) -> Set<UIPress> {
+        presses.filter { press in
+            guard let code = press.key?.keyCode, let key = Self.keys[code] else { return true }
+            onKey?(key, down)
+            return false
+        }
+    }
 
     // UITextInputTraits
     var autocorrectionType: UITextAutocorrectionType = .no
@@ -150,17 +180,20 @@ struct KeyCaptureRepresentable: UIViewRepresentable {
     @Binding var isActive: Bool
     let onInsert: (String) -> Void
     let onDelete: () -> Void
+    let onKey: (SpecialKey, Bool) -> Void
 
     func makeUIView(context: Context) -> KeyCaptureView {
         let view = KeyCaptureView()
         view.onInsert = onInsert
         view.onDelete = onDelete
+        view.onKey = onKey
         return view
     }
 
     func updateUIView(_ view: KeyCaptureView, context: Context) {
         view.onInsert = onInsert
         view.onDelete = onDelete
+        view.onKey = onKey
         let shouldBeActive = isActive
         DispatchQueue.main.async {
             if shouldBeActive, !view.isFirstResponder {

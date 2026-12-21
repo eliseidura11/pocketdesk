@@ -27,7 +27,8 @@ struct PhoneControlView: View {
         .background(
             KeyCaptureRepresentable(isActive: $keyboardOn,
                                     onInsert: { store.type($0) },
-                                    onDelete: { store.backspace() })
+                                    onDelete: { store.backspace() },
+                                    onKey: { store.specialKey($0, down: $1) })
                 .frame(width: 1, height: 1)
                 .opacity(0.01)
         )
@@ -82,17 +83,19 @@ struct PhoneControlView: View {
 
     private var toolbar: some View {
         HStack(spacing: 8) {
-            toolButton("chevron.left") { store.goBack() }
-            toolButton("arrow.clockwise") { store.reload() }
-            toolButton("plus.square.on.square") { store.newBrowserWindow() }
-            toolButton(keyboardOn ? "keyboard.chevron.compact.down" : "keyboard", highlighted: keyboardOn) {
+            toolButton("square.grid.3x3.fill", label: "Toate aplicațiile", highlighted: store.launchpad != nil) { store.toggleLaunchpad() }
+            toolButton("chevron.left", label: "Înapoi") { store.goBack() }
+            toolButton("arrow.clockwise", label: "Reîncarcă") { store.reload() }
+            toolButton("plus.square.on.square", label: "Fereastră nouă") { store.newBrowserWindow() }
+            toolButton("pin", label: "Adaugă sau scoate pagina din aplicații") { store.togglePin() }
+            toolButton(keyboardOn ? "keyboard.chevron.compact.down" : "keyboard", label: "Tastatură", highlighted: keyboardOn) {
                 addressFocused = false
                 keyboardOn.toggle()
             }
         }
     }
 
-    private func toolButton(_ symbol: String, highlighted: Bool = false, action: @escaping () -> Void) -> some View {
+    private func toolButton(_ symbol: String, label: String, highlighted: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .semibold))
@@ -102,6 +105,7 @@ struct PhoneControlView: View {
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     private var speedSlider: some View {

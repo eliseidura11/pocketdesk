@@ -1,49 +1,30 @@
-name: Build IPA
-
+name: Preview
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
-
+    branches: [preview-check]
 jobs:
-  build:
-    # Mac cu Xcode 27 găzduit de GitHub (SDK iOS 27 e necesar pentru API-ul de display extern).
+  sim:
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
-
-      - name: Instalează XcodeGen
-        run: brew install xcodegen
-
-      - name: Generează proiectul Xcode
-        run: xcodegen generate
-
-      - name: Compilează (fără semnătură)
-        run: |
+      - run: brew install xcodegen && xcodegen generate
+      - run: |
           set -o pipefail
-          xcodebuild \
-            -project PocketDesk.xcodeproj \
-            -scheme PocketDesk \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            build
-
-      - name: Împachetează IPA
+          xcodebuild -project PocketDesk.xcodeproj -scheme PocketDesk -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -E "error:|warning:|BUILD" 
+      - run: |
+          set -o pipefail
+          xcodebuild -project PocketDesk.xcodeproj -scheme PocketDesk -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 build | grep -E "error:|BUILD"
+      - timeout-minutes: 15
         run: |
-          mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/PocketDesk.app Payload/
-          # Semnătură ad-hoc: tool-urile de sideload o înlocuiesc cu cea a Apple ID-ului tău,
-          # dar unele refuză un bundle fără nicio semnătură.
-          codesign --force --deep --sign - --timestamp=none Payload/PocketDesk.app
-          codesign --verify --verbose Payload/PocketDesk.app
-          zip -qry PocketDesk-unsigned.ipa Payload
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: PocketDesk-unsigned-ipa
-          path: PocketDesk-unsigned.ipa
+          UD=$(xcrun simctl list devices available | grep -E "iPhone 1[78] Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot $UD; xcrun simctl bootstatus $UD
+          xcrun simctl install $UD build/Build/Products/Debug-iphonesimulator/PocketDesk.app
+          xcrun simctl privacy $UD grant photos ro.eliseidura.pocketdesk
+          for s in launchpad games photos photo premiere chess; do
+            xcrun simctl terminate $UD ro.eliseidura.pocketdesk || true
+            xcrun simctl launch $UD ro.eliseidura.pocketdesk -desktopPreview $s
+            sleep 14
+            xcrun simctl io $UD screenshot /tmp/$s.png
+            sips -r 270 -Z 1300 -s format jpeg -s formatOptions 55 /tmp/$s.png --out /tmp/$s.jpg >/dev/null
+            echo "IMG $s"; base64 -b 3000 -i /tmp/$s.jpg | sed "s/^/B64 $s /"
+          done

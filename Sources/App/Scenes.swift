@@ -12,6 +12,9 @@ final class PhoneSceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = PhoneRootViewController()
+        #if DEBUG
+        if let preview = DesktopPreview.controller() { window.rootViewController = preview }
+        #endif
         self.window = window
         window.makeKeyAndVisible()
     }
@@ -38,6 +41,7 @@ final class PhoneRootViewController: UIViewController {
         ])
         host.didMove(toParent: self)
 
+        PhonePrompts.shared.host = self
         registerExternalDisplay()
     }
 

@@ -4,6 +4,10 @@ enum WindowKind: Equatable {
     case web
     case notes
     case about
+    case photos
+    case remotePC
+    /// Nu e o fereastră: deschide grila cu toate aplicațiile.
+    case launchpad
 }
 
 struct DesktopWindow: Identifiable, Equatable {
@@ -20,15 +24,6 @@ struct DesktopWindow: Identifiable, Equatable {
     var contentSize: CGSize {
         CGSize(width: frame.width, height: max(frame.height - Layout.titleBarHeight, 0))
     }
-}
-
-struct DockApp: Identifiable {
-    let id: String
-    let name: String
-    let symbol: String
-    let color: Color
-    let url: URL?
-    let kind: WindowKind
 }
 
 /// Geometria desktopului. Atât desenarea, cât și hit-testing-ul folosesc
