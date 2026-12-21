@@ -6,7 +6,10 @@ Un „mini Mac” pe iPhone, în stilul Samsung DeX. Conectezi iPhone-ul la un m
 
 - **Monitorul** primește o scenă separată (`windowExternalDisplayNonInteractive`), în care aplicația își desenează singură desktopul. Pe iOS 27+ scena e cerută prin `registerSceneAccessory` (`Sources/App/Scenes.swift`).
 - **Ferestrele** sunt `WKWebView`-uri în mod desktop (Outlook, Teams, Lightroom, Xbox Cloud etc., lista e în `Sources/Desktop/Catalog.swift`), plus aplicații native: Poze, Notițe, Ajutor.
-- **Ecranul principal** e în stil iPadOS. Biblioteca de aplicații e ultima pictogramă din Dock.
+- **Aplicațiile de sistem** (Setări, Fișiere, Calculator, Widget-uri, Activitate, Adaugă aplicații) sunt desenate din `Sources/System/system.html` și vorbesc cu aplicația prin `SystemBridge.swift`.
+- **Ferestrele** se lipesc de margini, au ecran complet și meniu de click dreapta (două degete pe trackpad). Scurtăturile sunt în Setări → Scurtături.
+- **Aplicațiile din App Store** sunt scurtături: iOS nu permite aplicații străine în ferestre.
+- **Ecranul principal** e în stil iPadOS, cu widget-uri. Biblioteca de aplicații e ultima pictogramă din Dock.
 - **Fundalul** se schimbă din aplicația Fundal sau din vizualizatorul de poze (`Sources/Desktop/Wallpaper.swift`).
 - **Iconițele** oficiale se descarcă la rulare din App Store sau de pe site (`Sources/Desktop/IconStore.swift`); nu sunt incluse în repo. Butonul cu pioneză de pe telefon adaugă sau scoate pagina curentă.
 - **Premiere Pro și jocurile de PC** nu rulează pe iPhone. Se transmit de pe PC cu Sunshine + Moonlight.
@@ -54,7 +57,7 @@ Cu un Apple ID gratuit, aplicația expiră după 7 zile și trebuie reinstalată
 - Google poate bloca autentificarea în browsere integrate („acest browser poate să nu fie sigur”). Pentru Gmail s-ar putea să fie nevoie de o altă metodă de autentificare.
 - Click-urile sunt evenimente sintetice. Majoritatea site-urilor le acceptă, dar conținutul din `iframe`-uri, canvas-urile (de exemplu editorul Figma) și editoarele complexe (Google Docs) pot să nu răspundă la click sau la tastare.
 - **VS Code** rulează ca vscode.dev. Pentru terminal, conectează-l la PC cu Remote Tunnels.
-- Selecția de text, click-ul dreapta și dublu-click-ul nu sunt încă implementate.
+- Selecția de text, și dublu-click-ul nu sunt încă implementate.
 - API-ul `UISceneAccessory` e nou în iOS 27. Dacă build-ul dă eroare exact la `registerExternalDisplay()`, numele din SDK-ul final s-a schimbat și trebuie ajustat acolo.
 
 ## Structură
@@ -63,13 +66,8 @@ Cu un Apple ID gratuit, aplicația expiră după 7 zile și trebuie reinstalată
 project.yml                  # proiect XcodeGen (Xcode project-ul se generează)
 Sources/App/                 # AppDelegate, scenele telefon + monitor
 Sources/Desktop/             # modelul, starea, desktopul desenat, suportul web
+Sources/System/              # setări, fișiere, informații despre telefon, mouse
+Sources/Apps/                # galeria, PC la distanță
 Sources/Phone/               # UI-ul de pe telefon, trackpad, captura tastaturii
 .github/workflows/build.yml  # build IPA în cloud
 ```
-
-## Idei pentru versiunile următoare
-
-- Click dreapta cu două degete și meniu contextual
-- Dublu-click pe bara de titlu pentru maximizare
-- Ferestre așezate în jumătăți de ecran (snapping) și comutator de aplicații (⌘-Tab) de la tastatura Bluetooth
-- Salvarea ferestrelor deschise între sesiuni
