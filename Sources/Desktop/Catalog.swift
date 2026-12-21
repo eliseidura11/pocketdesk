@@ -49,9 +49,9 @@ enum Catalog {
         web("canva", "Canva", "paintpalette.fill", 0x12B5C9, "https://www.canva.com", .creative),
 
         // Jocuri
-        web("xbox", "Xbox Cloud", "gamecontroller.fill", 0x1E8E3E, "https://www.xbox.com/play", .games),
+        web("xbox", "Xbox", "gamecontroller.fill", 0x1E8E3E, "https://www.xbox.com/play", .games),
         web("gfn", "GeForce NOW", "bolt.fill", 0x6FA80A, "https://play.geforcenow.com", .games),
-        DockApp(id: "pcgames", name: "Jocuri de pe PC", symbol: "desktopcomputer", color: hex(0x4A6CF7), url: nil, kind: .remotePC, category: .games),
+        DockApp(id: "pcgames", name: "Moonlight", symbol: "desktopcomputer", color: hex(0x4A6CF7), url: nil, kind: .remotePC, category: .games),
         web("poki", "Poki", "puzzlepiece.fill", 0xF25C54, "https://poki.com", .games),
         web("lichess", "Lichess", "checkerboard.rectangle", 0x6B9B37, "https://lichess.org", .games),
 
@@ -61,16 +61,25 @@ enum Catalog {
         web("whatsapp", "WhatsApp", "phone.bubble.fill", 0x25B35A, "https://web.whatsapp.com", .social),
         web("instagram", "Instagram", "camera.fill", 0xD6408F, "https://www.instagram.com", .social),
         web("linkedin", "LinkedIn", "briefcase.fill", 0x1666B0, "https://www.linkedin.com", .social),
-        web("maps", "Hărți", "map.fill", 0x34A06B, "https://www.google.com/maps", .social),
+        web("maps", "Google Maps", "map.fill", 0x34A06B, "https://www.google.com/maps", .social),
     ]
 
     /// Pictogramele fixe din Dock, în ordine.
-    static let dockIDs = ["browser", "photos", "outlook", "teams", "lightroom", "premiere", "youtube", "notes", "about"]
+    static let dockIDs = ["browser", "photos", "outlook", "teams", "lightroom", "premiere", "youtube", "notes"]
 
-    static let launchpad = DockApp(id: "launchpad", name: "Toate aplicațiile", symbol: "square.grid.3x3.fill",
+    static let launchpad = DockApp(id: "launchpad", name: "Biblioteca de aplicații", symbol: "square.grid.3x3.fill",
                                    color: hex(0x6B7280), url: nil, kind: .launchpad)
-    static let games = DockApp(id: "games", name: "Jocuri", symbol: "gamecontroller.fill",
-                               color: hex(0x1E8E3E), url: nil, kind: .launchpad)
+    /// Aplicațiile din App Store ale căror iconițe oficiale le afișăm.
+    static let bundleIDs = [
+        "outlook": "com.microsoft.Office.Outlook", "outlook-personal": "com.microsoft.Office.Outlook",
+        "teams": "com.microsoft.skype.teams", "gmail": "com.google.Gmail", "notion": "notion.id",
+        "claude": "com.anthropic.claude", "github": "com.github.stormbreaker.prod",
+        "lightroom": "com.adobe.lrmobilephone", "premiere": "com.adobe.premiere.ios",
+        "photoshop": "com.adobe.photoshop.ios", "figma": "com.figma.FigmaMirror", "canva": "com.canva.canvaeditor",
+        "xbox": "com.microsoft.smartglass", "pcgames": "com.moonlight-stream.Moonlight", "lichess": "org.lichess.mobileV2",
+        "youtube": "com.google.ios.youtube", "twitch": "tv.twitch", "whatsapp": "net.whatsapp.WhatsApp",
+        "instagram": "com.burbn.instagram", "linkedin": "com.linkedin.LinkedIn", "maps": "com.google.Maps",
+    ]
 
     static func app(_ id: String) -> DockApp? { apps.first { $0.id == id } }
 
@@ -106,7 +115,7 @@ struct LaunchpadLayout {
 
     static let cell = CGSize(width: 116, height: 108)
     static let icon: CGFloat = 62
-    static let headerHeight: CGFloat = 34
+    static let headerHeight: CGFloat = 44
 
     private(set) var items: [Item] = []
     private(set) var headers: [Header] = []
@@ -129,5 +138,23 @@ struct LaunchpadLayout {
             y += CGFloat((group.count + columns - 1) / columns) * Self.cell.height + 12
         }
         contentHeight = y
+    }
+}
+
+/// Ecranul principal: iconițele care nu sunt în Dock, direct pe fundal.
+struct HomeLayout {
+    static let icon: CGFloat = 76
+    private(set) var items: [LaunchpadLayout.Item] = []
+
+    init(apps: [DockApp], screen: CGSize) {
+        let columns = max(4, min(8, Int(screen.width / 200)))
+        let cell = CGSize(width: screen.width * 0.82 / CGFloat(columns), height: 142)
+        let left = screen.width * 0.09, top = Layout.menuBarHeight + 40
+        let rows = max(1, Int((Layout.dockFrame(count: 1, screen: screen).minY - top) / cell.height))
+        for (index, app) in apps.prefix(rows * columns).enumerated() {
+            let origin = CGPoint(x: left + CGFloat(index % columns) * cell.width,
+                                 y: top + CGFloat(index / columns) * cell.height)
+            items.append(.init(app: app, frame: CGRect(origin: origin, size: cell)))
+        }
     }
 }

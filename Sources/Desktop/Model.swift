@@ -29,19 +29,19 @@ struct DesktopWindow: Identifiable, Equatable {
 /// Geometria desktopului. Atât desenarea, cât și hit-testing-ul folosesc
 /// aceleași funcții, ca un click să cadă exact unde se vede elementul.
 enum Layout {
-    static let menuBarHeight: CGFloat = 30
-    static let titleBarHeight: CGFloat = 34
-    static let windowCorner: CGFloat = 12
+    static let menuBarHeight: CGFloat = 34
+    static let titleBarHeight: CGFloat = 40
+    static let windowCorner: CGFloat = 22
 
-    static let dockIcon: CGFloat = 54
-    static let dockSpacing: CGFloat = 12
-    static let dockPadding: CGFloat = 10
-    static let dockBottomMargin: CGFloat = 10
+    static let dockIcon: CGFloat = 64
+    static let dockSpacing: CGFloat = 16
+    static let dockPadding: CGFloat = 13
+    static let dockBottomMargin: CGFloat = 14
 
     static let resizeHandle: CGFloat = 24
     static let minWindowSize = CGSize(width: 360, height: 240)
 
-    static let trafficLightCenters: [CGFloat] = [18, 38, 58]
+    static let trafficLightCenters: [CGFloat] = [24, 46, 68]
     static let trafficLightRadius: CGFloat = 6.5
 
     static func dockFrame(count: Int, screen: CGSize) -> CGRect {

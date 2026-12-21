@@ -6,7 +6,8 @@ Un „mini Mac” pe iPhone, în stilul Samsung DeX. Conectezi iPhone-ul la un m
 
 - **Monitorul** primește o scenă separată (`windowExternalDisplayNonInteractive`), în care aplicația își desenează singură desktopul. Pe iOS 27+ scena e cerută prin `registerSceneAccessory` (`Sources/App/Scenes.swift`).
 - **Ferestrele** sunt `WKWebView`-uri în mod desktop (Outlook, Teams, Lightroom, Xbox Cloud etc., lista e în `Sources/Desktop/Catalog.swift`), plus aplicații native: Poze, Notițe, Ajutor.
-- **Launchpad** (prima pictogramă din Dock) arată toate aplicațiile. Butonul cu pioneză de pe telefon adaugă sau scoate pagina curentă.
+- **Ecranul principal** e în stil iPadOS. Biblioteca de aplicații e ultima pictogramă din Dock.
+- **Iconițele** oficiale se descarcă la rulare din App Store sau de pe site (`Sources/Desktop/IconStore.swift`); nu sunt incluse în repo. Butonul cu pioneză de pe telefon adaugă sau scoate pagina curentă.
 - **Premiere Pro și jocurile de PC** nu rulează pe iPhone. Se transmit de pe PC cu Sunshine + Moonlight.
 - **Întrebările paginilor** (cameră, microfon, încărcare de fișiere, liste) apar pe telefon.
 - **Controllerul de joc** e citit cu GameController și trimis paginii active prin `navigator.getGamepads()`.
