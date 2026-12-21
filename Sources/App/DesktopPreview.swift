@@ -23,7 +23,7 @@ enum DesktopPreview {
         .background(.black)
         let host = UIHostingController(rootView: root)
         Task {
-            try? await Task.sleep(for: .seconds(14))
+            try? await Task.sleep(for: .seconds(60))
             let view: UIView = host.view
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1300 / max(view.bounds.width, 1)
