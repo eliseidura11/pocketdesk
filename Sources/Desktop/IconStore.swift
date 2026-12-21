@@ -32,7 +32,7 @@ final class IconStore: ObservableObject {
             let artwork = await Self.appStoreArtwork(stale.compactMap { Catalog.bundleIDs[$0.id] })
             await withTaskGroup(of: (String, Data?).self) { group in
                 for app in stale {
-                    let id = app.id, page = app.url
+                    let id = app.id, page = Catalog.iconPages[app.id] ?? app.url
                     let store = Catalog.bundleIDs[id].flatMap { artwork[$0] }
                     group.addTask {
                         if let store, let data = await Self.imageData(store) { return (id, data) }
