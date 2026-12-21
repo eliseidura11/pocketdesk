@@ -71,6 +71,3 @@ Sources/Apps/                # galeria, PC la distanță
 Sources/Phone/               # UI-ul de pe telefon, trackpad, captura tastaturii
 .github/workflows/build.yml  # build IPA în cloud
 ```
-
-## Idei pentru versiunile următoare
-
