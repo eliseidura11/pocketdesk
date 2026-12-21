@@ -5,7 +5,12 @@ Un „mini Mac” pe iPhone, în stilul Samsung DeX. Conectezi iPhone-ul la un m
 ## Cum funcționează
 
 - **Monitorul** primește o scenă separată (`windowExternalDisplayNonInteractive`), în care aplicația își desenează singură desktopul. Pe iOS 27+ scena e cerută prin `registerSceneAccessory` (`Sources/App/Scenes.swift`).
-- **Ferestrele** sunt `WKWebView`-uri în mod desktop (Browser, YouTube, Gmail, Figma, Notion), plus două mini-aplicații native: Notițe și Ajutor.
+- **Ferestrele** sunt `WKWebView`-uri în mod desktop (Outlook, Teams, Lightroom, Xbox Cloud etc., lista e în `Sources/Desktop/Catalog.swift`), plus aplicații native: Poze, Notițe, Ajutor.
+- **Ecranul principal** e în stil iPadOS. Biblioteca de aplicații e ultima pictogramă din Dock.
+- **Iconițele** oficiale se descarcă la rulare din App Store sau de pe site (`Sources/Desktop/IconStore.swift`); nu sunt incluse în repo. Butonul cu pioneză de pe telefon adaugă sau scoate pagina curentă.
+- **Premiere Pro și jocurile de PC** nu rulează pe iPhone. Se transmit de pe PC cu Sunshine + Moonlight.
+- **Întrebările paginilor** (cameră, microfon, încărcare de fișiere, liste) apar pe telefon.
+- **Controllerul de joc** e citit cu GameController și trimis paginii active prin `navigator.getGamepads()`.
 - **Monitorul nu primește atingeri**, așa că aplicația desenează propriul cursor. Click-urile, scroll-ul și textul ajung în pagini prin JavaScript, la coordonatele cursorului (`Sources/Desktop/WebSupport.swift`).
 - **Telefonul** are bara de adrese, butoanele Înapoi, Reîncarcă, Fereastră nouă și Tastatură, trackpad-ul și un slider pentru viteza cursorului.
 
@@ -47,7 +52,7 @@ Cu un Apple ID gratuit, aplicația expiră după 7 zile și trebuie reinstalată
 - Nu poți deschide în ferestre alte aplicații instalate pe iPhone. iOS nu permite asta, așa că în ferestre rulează doar web app-uri.
 - Google poate bloca autentificarea în browsere integrate („acest browser poate să nu fie sigur”). Pentru Gmail s-ar putea să fie nevoie de o altă metodă de autentificare.
 - Click-urile sunt evenimente sintetice. Majoritatea site-urilor le acceptă, dar conținutul din `iframe`-uri, canvas-urile (de exemplu editorul Figma) și editoarele complexe (Google Docs) pot să nu răspundă la click sau la tastare.
-- Selecția de text cu drag, click-ul dreapta și dublu-click-ul nu sunt încă implementate.
+- Selecția de text, click-ul dreapta și dublu-click-ul nu sunt încă implementate.
 - API-ul `UISceneAccessory` e nou în iOS 27. Dacă build-ul dă eroare exact la `registerExternalDisplay()`, numele din SDK-ul final s-a schimbat și trebuie ajustat acolo.
 
 ## Structură
@@ -65,5 +70,4 @@ Sources/Phone/               # UI-ul de pe telefon, trackpad, captura tastaturii
 - Click dreapta cu două degete și meniu contextual
 - Dublu-click pe bara de titlu pentru maximizare
 - Ferestre așezate în jumătăți de ecran (snapping) și comutator de aplicații (⌘-Tab) de la tastatura Bluetooth
-- Fișiere locale prin document picker și player media
 - Salvarea ferestrelor deschise între sesiuni

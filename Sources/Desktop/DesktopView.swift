@@ -10,6 +10,8 @@ struct DesktopView: View {
                 Wallpaper()
                     .frame(width: geo.size.width, height: geo.size.height)
 
+                HomeScreenView(pointer: store.pointer)
+
                 // Ordinea în listă rămâne stabilă; zIndex decide ce e deasupra.
                 // Așa WKWebView-urile nu sunt recreate când schimbi fereastra activă.
                 ForEach(store.windows) { window in
@@ -31,7 +33,7 @@ struct DesktopView: View {
                         .transition(.opacity)
                 }
 
-                MenuBarView()
+                StatusBarView()
                     .frame(width: geo.size.width, height: Layout.menuBarHeight)
                     .zIndex(1_000_000_000)
 
@@ -48,6 +50,7 @@ struct DesktopView: View {
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
+        .environment(\.locale, Locale(identifier: "ro_RO"))
     }
 }
 
@@ -103,12 +106,12 @@ struct DesktopWindowView: View {
 
     private var titleBar: some View {
         ZStack {
-            Rectangle().fill(.ultraThinMaterial)
+            Color(white: isFocused ? 0.17 : 0.13)
             Text(window.title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white.opacity(isFocused ? 0.9 : 0.5))
                 .lineLimit(1)
-                .padding(.horizontal, 84)
+                .padding(.horizontal, 96)
             ForEach(0..<3, id: \.self) { index in
                 Circle()
                     .fill(lightColor(index))
@@ -142,11 +145,12 @@ struct DesktopWindowView: View {
     }
 
     private var resizeGrip: some View {
-        Image(systemName: "arrow.down.right")
-            .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(.white.opacity(0.35))
-            .frame(width: Layout.resizeHandle, height: Layout.resizeHandle)
-            .background(Circle().fill(.black.opacity(0.25)).frame(width: 18, height: 18))
+        // Mânerul curbat de colț, ca la ferestrele din iPadOS.
+        Circle()
+            .trim(from: 0.03, to: 0.22)
+            .stroke(.white.opacity(0.6), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+            .frame(width: 30, height: 30)
+            .padding(5)
             .opacity(isFocused ? 1 : 0)
     }
 
@@ -189,7 +193,7 @@ struct AboutContent: View {
         Tip(symbol: "hand.tap", text: "Atinge: click"),
         Tip(symbol: "arrow.up.and.down", text: "Două degete: scroll"),
         Tip(symbol: "hand.draw", text: "Ține apăsat și trage: mută fereastra din bara de titlu, redimensionează din colț sau trage slidere în pagini"),
-        Tip(symbol: "square.grid.3x3.fill", text: "Prima pictogramă din Dock: toate aplicațiile"),
+        Tip(symbol: "square.grid.3x3.fill", text: "Ultima pictogramă din Dock: biblioteca cu toate aplicațiile"),
         Tip(symbol: "pin", text: "Butonul cu pioneză de pe telefon adaugă pagina curentă la aplicații"),
         Tip(symbol: "keyboard", text: "Butonul de tastatură de pe telefon (merge și cu o tastatură Bluetooth)"),
         Tip(symbol: "globe", text: "Scrie o adresă sau o căutare în bara de sus de pe telefon"),
@@ -213,28 +217,41 @@ struct AboutContent: View {
     }
 }
 
-// MARK: - Bara de meniu
+// MARK: - Ecranul principal
 
-struct MenuBarView: View {
+struct HomeScreenView: View {
     @EnvironmentObject var store: DesktopStore
+    @ObservedObject var pointer: PointerState
 
     var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "square.grid.2x2.fill")
-            Text("PocketDesk").fontWeight(.bold)
-            Text(store.focusedWindow?.title ?? "Desktop")
-                .foregroundStyle(.white.opacity(0.75))
-                .lineLimit(1)
-            Spacer()
-            TimelineView(.periodic(from: .now, by: 15)) { context in
-                Text(context.date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(store.homeLayout.items) { item in
+                LabeledIcon(app: item.app, size: HomeLayout.icon, hovered: item.frame.contains(pointer.position))
+                    .frame(width: item.frame.width, height: item.frame.height, alignment: .top)
+                    .offset(x: item.frame.minX, y: item.frame.minY)
             }
         }
-        .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.ultraThinMaterial)
+    }
+}
+
+struct LabeledIcon: View {
+    let app: DockApp
+    let size: CGFloat
+    let hovered: Bool
+
+    var body: some View {
+        VStack(spacing: 8) {
+            AppIcon(app: app, size: size)
+                .shadow(color: .black.opacity(0.22), radius: 7, y: 3)
+                .scaleEffect(hovered ? 1.08 : 1)
+            Text(app.name)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.4), radius: 3, y: 1)
+                .lineLimit(1)
+        }
+        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hovered)
     }
 }
 
@@ -246,107 +263,49 @@ struct DockView: View {
     let screen: CGSize
 
     var body: some View {
-        let count = store.dockApps.count
-        let dock = Layout.dockFrame(count: count, screen: screen)
+        let apps = store.dockApps
+        let dock = Layout.dockFrame(count: apps.count, screen: screen)
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.15)))
+            Color.clear
                 .frame(width: dock.width, height: dock.height)
+                .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 .offset(x: dock.minX, y: dock.minY)
 
-            ForEach(Array(store.dockApps.enumerated()), id: \.element.id) { index, app in
-                let frame = Layout.dockItemFrame(index: index, count: count, screen: screen)
-                DockIcon(app: app,
-                         isRunning: store.isRunning(app.id),
-                         isHovered: frame.contains(pointer.position))
-                    .frame(width: frame.width, height: frame.height)
+            // Linia dintre aplicațiile fixe și cele deschise recent.
+            let divider = Layout.dockItemFrame(index: Catalog.dockIDs.count, count: apps.count, screen: screen)
+            Capsule()
+                .fill(.white.opacity(0.3))
+                .frame(width: 1, height: 44)
+                .offset(x: divider.minX - Layout.dockSpacing / 2, y: divider.midY - 22)
+
+            ForEach(Array(apps.enumerated()), id: \.element.id) { index, app in
+                let frame = Layout.dockItemFrame(index: index, count: apps.count, screen: screen)
+                let hovered = frame.contains(pointer.position)
+                AppIcon(app: app, size: Layout.dockIcon)
+                    .scaleEffect(hovered ? 1.1 : 1)
+                    .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hovered)
                     .offset(x: frame.minX, y: frame.minY)
             }
         }
         .frame(width: screen.width, height: screen.height, alignment: .topLeading)
-        .allowsHitTesting(false)
-    }
-}
-
-struct DockIcon: View {
-    let app: DockApp
-    let isRunning: Bool
-    let isHovered: Bool
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(LinearGradient(colors: [app.color, app.color.opacity(0.72)],
-                                     startPoint: .top, endPoint: .bottom))
-            Image(systemName: app.symbol)
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(.white)
-        }
-        .scaleEffect(isHovered ? 1.14 : 1, anchor: .bottom)
-        .overlay(alignment: .bottom) {
-            if isRunning {
-                Circle().fill(.white.opacity(0.85)).frame(width: 4, height: 4).offset(y: 8)
-            }
-        }
-        .overlay(alignment: .top) {
-            if isHovered {
-                Text(app.name)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .fixedSize()
-                    .offset(y: -36)
-            }
-        }
-        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isHovered)
     }
 }
 
 // MARK: - Cursor
 
+/// Cursorul rotund din iPadOS, centrat pe punctul în care se dă click.
 struct CursorLayer: View {
     @ObservedObject var pointer: PointerState
 
     var body: some View {
-        CursorView(pressed: pointer.isPressed)
-            .offset(x: pointer.position.x, y: pointer.position.y)
-    }
-}
-
-struct CursorView: View {
-    let pressed: Bool
-
-    var body: some View {
-        CursorShape()
-            .fill(.white)
-            .overlay(CursorShape().stroke(.black, lineWidth: 1.2))
-            .frame(width: 14, height: 21)
-            .scaleEffect(pressed ? 0.85 : 1, anchor: .topLeading)
-            .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
-            .allowsHitTesting(false)
-    }
-}
-
-/// Săgeata clasică, cu vârful în (0, 0), ca poziția cursorului să fie exact vârful.
-struct CursorShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 14
-        let sy = rect.height / 21
-        let points: [CGPoint] = [
-            CGPoint(x: 0, y: 0),
-            CGPoint(x: 0, y: 17),
-            CGPoint(x: 4, y: 13.2),
-            CGPoint(x: 7, y: 20),
-            CGPoint(x: 9.6, y: 18.9),
-            CGPoint(x: 6.7, y: 12.3),
-            CGPoint(x: 12.4, y: 12.3),
-        ].map { CGPoint(x: $0.x * sx, y: $0.y * sy) }
-        var path = Path()
-        path.addLines(points)
-        path.closeSubpath()
-        return path
+        Circle()
+            .fill(Color(white: 0.75).opacity(0.65))
+            .overlay(Circle().strokeBorder(.black.opacity(0.35), lineWidth: 1))
+            .overlay(Circle().inset(by: 1).strokeBorder(.white.opacity(0.7), lineWidth: 1))
+            .frame(width: 22, height: 22)
+            .scaleEffect(pointer.isPressed ? 0.8 : 1)
+            .shadow(color: .black.opacity(0.3), radius: 2)
+            .offset(x: pointer.position.x - 11, y: pointer.position.y - 11)
+            .animation(.easeOut(duration: 0.12), value: pointer.isPressed)
     }
 }

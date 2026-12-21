@@ -37,6 +37,7 @@ final class DesktopStore: ObservableObject {
            let saved = try? JSONDecoder().decode([PinnedSite].self, from: data) {
             pinned = saved
         }
+        IconStore.shared.load(allApps)
         gamepad.target = { [weak self] in
             guard let self, let window = self.focusedWindow else { return nil }
             return self.webPool.existing(for: window.id)
@@ -48,13 +49,23 @@ final class DesktopStore: ObservableObject {
 
     /// Pictogramele fixe, plus aplicațiile deschise care nu sunt fixate.
     var dockApps: [DockApp] {
-        var result = [Catalog.launchpad] + Catalog.dockIDs.compactMap(Catalog.app)
-        result.insert(Catalog.games, at: result.count - 2)
+        var result = Catalog.dockIDs.compactMap(Catalog.app)
         var seen = Set(result.map(\.id))
         for window in windows where seen.insert(window.appID).inserted {
             if let app = openApps[window.appID] { result.append(app) }
         }
-        return result
+        return result + [Catalog.launchpad]
+    }
+
+    var homeLayout: HomeLayout {
+        HomeLayout(apps: allApps.filter { !Catalog.dockIDs.contains($0.id) }, screen: screenSize)
+    }
+
+    /// Ca gestul Acasă din iOS: ascunde tot și arată ecranul principal.
+    func goHome() {
+        launchpad = nil
+        for window in windows { mutate(window.id) { $0.isMinimized = true } }
+        focusedID = nil
     }
 
     private var openApps: [String: DockApp] = [:]
@@ -164,6 +175,7 @@ final class DesktopStore: ObservableObject {
 
         guard let window = topWindow(at: p) else {
             focusedID = nil
+            if let item = homeLayout.items.first(where: { $0.frame.contains(p) }) { activate(app: item.app) }
             return
         }
         focus(window.id)
@@ -357,6 +369,7 @@ final class DesktopStore: ObservableObject {
             let title = web.title ?? ""
             pinned.append(PinnedSite(name: title.isEmpty ? (url.host() ?? "Pagină") : title, url: url))
         }
+        IconStore.shared.load(allApps)
         if let data = try? JSONEncoder().encode(pinned) {
             UserDefaults.standard.set(data, forKey: Self.pinnedKey)
         }
@@ -391,7 +404,7 @@ final class DesktopStore: ObservableObject {
 
     func activate(app: DockApp) {
         if app.kind == .launchpad {
-            toggleLaunchpad(app.id == Catalog.games.id ? [.games] : AppCategory.allCases)
+            toggleLaunchpad()
             return
         }
         launchpad = nil

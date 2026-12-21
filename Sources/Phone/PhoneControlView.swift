@@ -83,7 +83,7 @@ struct PhoneControlView: View {
 
     private var toolbar: some View {
         HStack(spacing: 8) {
-            toolButton("square.grid.3x3.fill", label: "Toate aplicațiile", highlighted: store.launchpad != nil) { store.toggleLaunchpad() }
+            toolButton("house.fill", label: "Ecranul principal") { store.goHome() }
             toolButton("chevron.left", label: "Înapoi") { store.goBack() }
             toolButton("arrow.clockwise", label: "Reîncarcă") { store.reload() }
             toolButton("plus.square.on.square", label: "Fereastră nouă") { store.newBrowserWindow() }

@@ -45,19 +45,11 @@ enum DesktopPreview {
 
     private static func run(_ state: String, _ store: DesktopStore) {
         switch state {
-        case "launchpad", "games":
-            dock(state, store)
-        case "photo":
-            dock("photos", store)
-            Task {
-                try? await Task.sleep(for: .seconds(4))
-                guard let frame = store.focusedWindow?.frame else { return }
-                store.pointer.position = CGPoint(x: frame.minX + 260, y: frame.minY + 160)
-                store.primaryClick()
-            }
-        case "chess":
-            dock("games", store)
-            if let item = store.launchpadLayout.items.first(where: { $0.app.id == "chess" }) {
+        case "home":
+            store.goHome()
+        case "lichess":
+            store.goHome()
+            if let item = store.homeLayout.items.first(where: { $0.app.id == state }) {
                 store.pointer.position = CGPoint(x: item.frame.midX, y: item.frame.midY)
                 store.primaryClick()
             }
