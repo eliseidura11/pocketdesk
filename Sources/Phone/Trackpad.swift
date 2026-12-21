@@ -130,7 +130,7 @@ final class TrackpadUIView: UIView, UIGestureRecognizerDelegate {
 final class KeyCaptureView: UIView, UIKeyInput {
     var onInsert: ((String) -> Void)?
     var onDelete: (() -> Void)?
-    var onKey: ((SpecialKey, Bool) -> Void)?
+    var onKey: ((KeyStroke, Bool) -> Void)?
 
     var hasText: Bool { true }
     override var canBecomeFirstResponder: Bool { true }
@@ -138,10 +138,51 @@ final class KeyCaptureView: UIView, UIKeyInput {
     func insertText(_ text: String) { onInsert?(text) }
     func deleteBackward() { onDelete?() }
 
-    private static let keys: [UIKeyboardHIDUsage: SpecialKey] = [
-        .keyboardLeftArrow: .left, .keyboardRightArrow: .right, .keyboardUpArrow: .up,
-        .keyboardDownArrow: .down, .keyboardEscape: .escape, .keyboardTab: .tab,
+    /// Trimise mereu: tastele pe care insertText nu le vede.
+    private static let special: [UIKeyboardHIDUsage: (String, Int)] = [
+        .keyboardLeftArrow: ("ArrowLeft", 37), .keyboardUpArrow: ("ArrowUp", 38),
+        .keyboardRightArrow: ("ArrowRight", 39), .keyboardDownArrow: ("ArrowDown", 40),
+        .keyboardEscape: ("Escape", 27), .keyboardTab: ("Tab", 9), .keyboardF1: ("F1", 112),
+        .keyboardHome: ("Home", 36), .keyboardEnd: ("End", 35),
+        .keyboardPageUp: ("PageUp", 33), .keyboardPageDown: ("PageDown", 34),
+        .keyboardDeleteForward: ("Delete", 46),
     ]
+    /// Trimise doar împreună cu ⌘ sau ⌃.
+    private static let punctuation: [UIKeyboardHIDUsage: (String, String, Int)] = [
+        .keyboardSlash: ("/", "Slash", 191), .keyboardComma: (",", "Comma", 188), .keyboardPeriod: (".", "Period", 190),
+        .keyboardOpenBracket: ("[", "BracketLeft", 219), .keyboardCloseBracket: ("]", "BracketRight", 221),
+        .keyboardHyphen: ("-", "Minus", 189), .keyboardEqualSign: ("=", "Equal", 187),
+        .keyboardGraveAccentAndTilde: ("`", "Backquote", 192), .keyboardBackslash: ("\\", "Backslash", 220),
+        .keyboardReturnOrEnter: ("Enter", "Enter", 13), .keyboardDeleteOrBackspace: ("Backspace", "Backspace", 8),
+        .keyboardSpacebar: (" ", "Space", 32),
+    ]
+    private var repeater: Timer?
+
+    private static func stroke(_ key: UIKey) -> KeyStroke? {
+        let flags = key.modifierFlags
+        let shortcut = flags.contains(.command) || flags.contains(.control)
+        var stroke: KeyStroke
+        let raw = key.keyCode.rawValue
+        if let (name, code) = special[key.keyCode] {
+            stroke = KeyStroke(name: name, code: name, keyCode: code)
+        } else if !shortcut {
+            return nil
+        } else if let (name, code, keyCode) = punctuation[key.keyCode] {
+            stroke = KeyStroke(name: name, code: code, keyCode: keyCode)
+        } else if (4...29).contains(raw), let letter = UnicodeScalar(raw - 4 + 65).map(String.init) {
+            stroke = KeyStroke(name: flags.contains(.shift) ? letter : letter.lowercased(), code: "Key" + letter, keyCode: raw - 4 + 65)
+        } else if (30...39).contains(raw) {
+            let digit = (raw - 29) % 10
+            stroke = KeyStroke(name: String(digit), code: "Digit\(digit)", keyCode: 48 + digit)
+        } else {
+            return nil
+        }
+        stroke.command = flags.contains(.command)
+        stroke.control = flags.contains(.control)
+        stroke.shift = flags.contains(.shift)
+        stroke.option = flags.contains(.alternate)
+        return stroke
+    }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         let rest = forward(presses, down: true)
@@ -161,9 +202,25 @@ final class KeyCaptureView: UIView, UIKeyInput {
     /// Trimite tastele speciale și întoarce ce a rămas pentru sistem.
     private func forward(_ presses: Set<UIPress>, down: Bool) -> Set<UIPress> {
         presses.filter { press in
-            guard let code = press.key?.keyCode, let key = Self.keys[code] else { return true }
-            onKey?(key, down)
+            guard let key = press.key, let stroke = Self.stroke(key) else { return true }
+            repeater?.invalidate()
+            onKey?(stroke, down)
+            // iOS nu repetă tastele ținute apăsat, deci o facem noi pentru săgeți și ștergere.
+            if down, stroke.name.hasPrefix("Arrow") || stroke.name == "Delete" {
+                repeater = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.startRepeating(stroke) }
+                }
+            }
             return false
+        }
+    }
+
+    private func startRepeating(_ stroke: KeyStroke) {
+        repeater = Timer.scheduledTimer(withTimeInterval: 0.045, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self, self.isFirstResponder else { return timer.invalidate() }
+                self.onKey?(stroke, true)
+            }
         }
     }
 
@@ -180,7 +237,7 @@ struct KeyCaptureRepresentable: UIViewRepresentable {
     @Binding var isActive: Bool
     let onInsert: (String) -> Void
     let onDelete: () -> Void
-    let onKey: (SpecialKey, Bool) -> Void
+    let onKey: (KeyStroke, Bool) -> Void
 
     func makeUIView(context: Context) -> KeyCaptureView {
         let view = KeyCaptureView()

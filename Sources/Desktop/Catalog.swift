@@ -36,6 +36,7 @@ enum Catalog {
         web("gmail", "Gmail", "tray.full.fill", 0xE8743B, "https://mail.google.com", .work),
         web("notion", "Notion", "doc.text.fill", 0x595959, "https://www.notion.so", .work),
         web("claude", "Claude", "sparkles", 0xD97757, "https://claude.ai", .work),
+        web("vscode", "VS Code", "chevron.left.forwardslash.chevron.right", 0x1F7FC4, "https://vscode.dev", .work),
         web("github", "GitHub", "chevron.left.forwardslash.chevron.right", 0x444C56, "https://github.com", .work),
         DockApp(id: "notes", name: "Notițe", symbol: "note.text", color: hex(0xE8B923), url: nil, kind: .notes),
         DockApp(id: "about", name: "Ajutor", symbol: "questionmark.circle.fill", color: hex(0x33B28C), url: nil, kind: .about),

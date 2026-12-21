@@ -53,6 +53,7 @@ Cu un Apple ID gratuit, aplicația expiră după 7 zile și trebuie reinstalată
 - Nu poți deschide în ferestre alte aplicații instalate pe iPhone. iOS nu permite asta, așa că în ferestre rulează doar web app-uri.
 - Google poate bloca autentificarea în browsere integrate („acest browser poate să nu fie sigur”). Pentru Gmail s-ar putea să fie nevoie de o altă metodă de autentificare.
 - Click-urile sunt evenimente sintetice. Majoritatea site-urilor le acceptă, dar conținutul din `iframe`-uri, canvas-urile (de exemplu editorul Figma) și editoarele complexe (Google Docs) pot să nu răspundă la click sau la tastare.
+- **VS Code** rulează ca vscode.dev. Pentru terminal, conectează-l la PC cu Remote Tunnels.
 - Selecția de text, click-ul dreapta și dublu-click-ul nu sunt încă implementate.
 - API-ul `UISceneAccessory` e nou în iOS 27. Dacă build-ul dă eroare exact la `registerExternalDisplay()`, numele din SDK-ul final s-a schimbat și trebuie ajustat acolo.
 

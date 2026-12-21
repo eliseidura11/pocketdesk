@@ -22,11 +22,16 @@ final class WebViewPool: NSObject, WKUIDelegate {
         configuration.userContentController.addUserScript(
             WKUserScript(source: WebInput.pageShim, injectionTime: .atDocumentStart, forMainFrameOnly: true))
 
+        let web = make(configuration)
+        views[id] = web
+        return web
+    }
+
+    private func make(_ configuration: WKWebViewConfiguration) -> WKWebView {
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
         web.customUserAgent = Self.desktopUserAgent
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = false
-        views[id] = web
         return web
     }
 
@@ -41,15 +46,32 @@ final class WebViewPool: NSObject, WKUIDelegate {
         views[id] = nil
     }
 
-    // Linkurile cu target="_blank" se deschid în aceeași fereastră.
+    /// Primește un WKWebView nou și îi face o fereastră pe desktop.
+    var onPopup: ((UUID, URL?) -> Void)?
+    var onClose: ((UUID) -> Void)?
+
+    func webViewDidClose(_ webView: WKWebView) {
+        if let id = views.first(where: { $0.value === webView })?.key { onClose?(id) }
+    }
+
+    // Linkurile apăsate rămân în aceeași fereastră. Ferestrele cerute de pagină (de obicei
+    // autentificarea) se deschid separat, altfel pagina care le-a cerut pierde răspunsul.
     func webView(_ webView: WKWebView,
                  createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if navigationAction.targetFrame == nil {
+        guard navigationAction.targetFrame == nil else { return nil }
+        if navigationAction.navigationType == .linkActivated {
             webView.load(navigationAction.request)
+            return nil
         }
-        return nil
+        // Cel mult câteva ferestre, ca o pagină să nu umple ecranul.
+        guard views.count < 16 else { return nil }
+        let id = UUID()
+        let popup = make(configuration)
+        views[id] = popup
+        onPopup?(id, navigationAction.request.url)
+        return popup
     }
 
     // MARK: Întrebările paginilor apar pe telefon
@@ -117,19 +139,12 @@ struct WebViewHost: UIViewRepresentable {
 
 /// Monitorul extern nu primește atingeri, așa că trimitem click-urile, scroll-ul
 /// și textul în pagină prin JavaScript, la coordonatele cursorului.
-enum SpecialKey: String {
-    case left = "ArrowLeft", right = "ArrowRight", up = "ArrowUp", down = "ArrowDown", escape = "Escape", tab = "Tab"
-
-    var code: Int {
-        switch self {
-        case .left: 37
-        case .up: 38
-        case .right: 39
-        case .down: 40
-        case .escape: 27
-        case .tab: 9
-        }
-    }
+/// O tastă apăsată pe tastatura fizică, așa cum o descriem paginilor web.
+struct KeyStroke: Equatable {
+    var name: String
+    var code: String
+    var keyCode: Int
+    var command = false, control = false, shift = false, option = false
 }
 
 @MainActor
@@ -235,17 +250,32 @@ enum WebInput {
         run(body, on: web, arguments: arguments)
     }
 
-    static func key(_ key: SpecialKey, down: Bool, on web: WKWebView) {
+    /// Taste speciale și scurtături. Dacă pagina nu le tratează, facem noi acțiunea obișnuită.
+    static func key(_ key: KeyStroke, down: Bool, on web: WKWebView) {
         let body = """
         const el = document.activeElement || document.body;
-        const go = el.dispatchEvent(new KeyboardEvent(type, { key: name, code: name, keyCode: code, which: code, bubbles: true, cancelable: true }));
-        if (go && type === 'keydown' && 'selectionStart' in el && el.selectionStart !== null) {
-          const at = name === 'ArrowLeft' ? Math.max(0, el.selectionStart - 1) : name === 'ArrowRight' ? el.selectionEnd + 1 : null;
-          if (at !== null) { el.setSelectionRange(at, at); }
+        const go = el.dispatchEvent(new KeyboardEvent(type, { key: name, code: code, keyCode: keyCode, which: keyCode,
+          metaKey: meta, ctrlKey: ctrl, shiftKey: shift, altKey: alt, bubbles: true, cancelable: true }));
+        if (type !== 'keydown' || !go) { return true; }
+        const input = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
+        if (meta) {
+          const action = { c: 'copy', x: 'cut', z: shift ? 'redo' : 'undo', a: 'selectAll' }[name.toLowerCase()];
+          if (action === 'selectAll' && input) { el.select(); } else if (action) { document.execCommand(action); }
+          return true;
+        }
+        if (input && el.selectionStart !== null && !shift && (name === 'ArrowLeft' || name === 'ArrowRight')) {
+          const at = name === 'ArrowLeft' ? Math.max(0, el.selectionStart - 1) : el.selectionEnd + 1;
+          el.setSelectionRange(at, at);
+        } else if (name.startsWith('Arrow') && (input || el.isContentEditable)) {
+          const back = name === 'ArrowLeft' || name === 'ArrowUp';
+          const unit = name === 'ArrowUp' || name === 'ArrowDown' ? 'line' : alt ? 'word' : 'character';
+          getSelection().modify(shift ? 'extend' : 'move', back ? 'backward' : 'forward', unit);
         }
         return true;
         """
-        run(body, on: web, arguments: ["type": down ? "keydown" : "keyup", "name": key.rawValue, "code": key.code])
+        run(body, on: web, arguments: ["type": down ? "keydown" : "keyup", "name": key.name, "code": key.code,
+                                       "keyCode": key.keyCode, "meta": key.command, "ctrl": key.control,
+                                       "shift": key.shift, "alt": key.option])
     }
 
     /// Convertește punctul din fereastră (puncte iOS) în coordonate CSS ale paginii.
@@ -333,6 +363,19 @@ enum WebInput {
     static func insert(_ text: String, into web: WKWebView) {
         let body = """
         const el = document.activeElement;
+        // Editoarele noi (VS Code) pot folosi EditContext, pe care execCommand nu îl atinge.
+        const context = (text) => {
+          const ec = el && el.editContext;
+          if (!ec) { return false; }
+          const start = Math.min(ec.selectionStart, ec.selectionEnd), end = Math.max(ec.selectionStart, ec.selectionEnd);
+          const at = start + text.length;
+          ec.updateText(start, end, text);
+          ec.updateSelection(at, at);
+          ec.dispatchEvent(new TextUpdateEvent('textupdate', { text: text, updateRangeStart: start, updateRangeEnd: end,
+                                                              selectionStart: at, selectionEnd: at }));
+          return true;
+        };
+        if (context(t)) { return true; }
         const editable = el && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
         if (!editable) {
           // Nu e un câmp de text: trimitem tasta ca într-un joc.
@@ -366,6 +409,11 @@ enum WebInput {
         let body = """
         const el = document.activeElement;
         if (!el) { return false; }
+        // Editoarele de cod își tratează singure tasta.
+        const init = { key: 'Backspace', code: 'Backspace', keyCode: 8, which: 8, bubbles: true, cancelable: true };
+        const go = el.dispatchEvent(new KeyboardEvent('keydown', init));
+        el.dispatchEvent(new KeyboardEvent('keyup', init));
+        if (!go) { return true; }
         if (document.execCommand('delete', false)) { return true; }
         if ('value' in el && el.value.length > 0) {
           el.value = el.value.slice(0, -1);
@@ -385,6 +433,19 @@ enum WebInput {
         el.dispatchEvent(key('keypress'));
         el.dispatchEvent(key('keyup'));
         if (!notCanceled) { return true; }
+        // Editoarele noi (VS Code) pot folosi EditContext, pe care execCommand nu îl atinge.
+        const context = (text) => {
+          const ec = el && el.editContext;
+          if (!ec) { return false; }
+          const start = Math.min(ec.selectionStart, ec.selectionEnd), end = Math.max(ec.selectionStart, ec.selectionEnd);
+          const at = start + text.length;
+          ec.updateText(start, end, text);
+          ec.updateSelection(at, at);
+          ec.dispatchEvent(new TextUpdateEvent('textupdate', { text: text, updateRangeStart: start, updateRangeEnd: end,
+                                                              selectionStart: at, selectionEnd: at }));
+          return true;
+        };
+        if (context(String.fromCharCode(10))) { return true; }
         if (el.tagName === 'TEXTAREA' || el.isContentEditable) {
           document.execCommand('insertLineBreak');
         } else if (el.form) {

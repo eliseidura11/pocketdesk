@@ -36,7 +36,7 @@ struct PhoneControlView: View {
             KeyCaptureRepresentable(isActive: $keyboardOn,
                                     onInsert: { store.type($0) },
                                     onDelete: { store.backspace() },
-                                    onKey: { store.specialKey($0, down: $1) })
+                                    onKey: { store.press($0, down: $1) })
                 .frame(width: 1, height: 1)
                 .opacity(0.01)
         )

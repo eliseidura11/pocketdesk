@@ -38,6 +38,8 @@ final class DesktopStore: ObservableObject {
             pinned = saved
         }
         IconStore.shared.load(allApps)
+        webPool.onPopup = { [weak self] id, url in self?.openPopup(id, url) }
+        webPool.onClose = { [weak self] id in self?.close(id) }
         gamepad.target = { [weak self] in
             guard let self, let window = self.focusedWindow else { return nil }
             return self.webPool.existing(for: window.id)
@@ -339,22 +341,32 @@ final class DesktopStore: ObservableObject {
     }
 
     /// Săgeți, Esc și Tab de la o tastatură fizică.
-    func specialKey(_ key: SpecialKey, down: Bool) {
+    func press(_ key: KeyStroke, down: Bool) {
         if launchpad != nil {
-            if down, key == .escape { launchpad = nil }
+            if down, key.name == "Escape" { launchpad = nil }
             return
         }
         guard let window = focusedWindow else { return }
         if window.kind == .photos {
             guard down else { return }
-            switch key {
-            case .left: gallery.step(-1)
-            case .right: gallery.step(1)
-            case .escape: gallery.select(nil)
+            switch key.name {
+            case "ArrowLeft": gallery.step(-1)
+            case "ArrowRight": gallery.step(1)
+            case "Escape": gallery.select(nil)
             default: break
             }
+        } else if key.command, key.name.lowercased() == "v" {
+            if down, let text = UIPasteboard.general.string { paste(text, in: window) }
         } else if let web = webPool.existing(for: window.id) {
             WebInput.key(key, down: down, on: web)
+        }
+    }
+
+    private func paste(_ text: String, in window: DesktopWindow) {
+        if window.kind == .notes {
+            notesText += text
+        } else if let web = webPool.existing(for: window.id) {
+            WebInput.insert(text, into: web)
         }
     }
 
@@ -422,7 +434,13 @@ final class DesktopStore: ObservableObject {
         }
     }
 
-    func open(app: DockApp, url: URL? = nil) {
+    /// Fereastra unui pop-up; pagina ei e creată deja de WebKit.
+    private func openPopup(_ id: UUID, _ url: URL?) {
+        open(app: DockApp(id: "popup", name: url?.host() ?? "Fereastră nouă", symbol: "macwindow", color: Catalog.hex(0x6B7280),
+                          url: nil, kind: .web), id: id)
+    }
+
+    func open(app: DockApp, url: URL? = nil, id: UUID = UUID()) {
         let area = Layout.workArea(screen: screenSize, dockCount: dockApps.count)
         let size: CGSize
         switch app.kind {
@@ -439,7 +457,7 @@ final class DesktopStore: ObservableObject {
 
         nextZ += 1
         openApps[app.id] = app
-        let window = DesktopWindow(id: UUID(),
+        let window = DesktopWindow(id: id,
                                    appID: app.id,
                                    title: app.name,
                                    kind: app.kind,
@@ -449,14 +467,13 @@ final class DesktopStore: ObservableObject {
         focusedID = window.id
         if app.kind == .photos { gallery.start() }
 
-        if app.kind == .web, let target = url ?? app.url {
-            let web = webPool.webView(for: window.id)
-            let id = window.id
+        if app.kind == .web {
+            let web = webPool.webView(for: id)
             titleObservers[id] = web.observe(\.title, options: [.new]) { [weak self] web, _ in
                 let title = web.title ?? ""
                 Task { @MainActor in self?.setTitle(title, for: id) }
             }
-            web.load(URLRequest(url: target))
+            if let target = url ?? app.url { web.load(URLRequest(url: target)) }
         }
     }
 

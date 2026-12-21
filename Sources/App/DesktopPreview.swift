@@ -23,7 +23,7 @@ enum DesktopPreview {
         .background(.black)
         let host = UIHostingController(rootView: root)
         Task {
-            try? await Task.sleep(for: .seconds(14))
+            try? await Task.sleep(for: .seconds(60))
             let view: UIView = host.view
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1300 / max(view.bounds.width, 1)
@@ -56,7 +56,7 @@ enum DesktopPreview {
                 store.pointer.position = CGPoint(x: frame.minX + tile.midX, y: frame.minY + Layout.titleBarHeight + tile.midY)
                 store.primaryClick()
             }
-        case "lichess":
+        case "lichess", "vscode":
             store.goHome()
             if let item = store.homeLayout.items.first(where: { $0.app.id == state }) {
                 store.pointer.position = CGPoint(x: item.frame.midX, y: item.frame.midY)
