@@ -15,7 +15,7 @@ jobs:
       - run: |
           APP=$(find build/Build/Products -name PocketDesk.app | head -1)
           defaults write com.apple.universalaccess reduceTransparency -bool false; sudo defaults write /Users/runner/Library/Preferences/com.apple.universalaccess reduceTransparency -bool false; sudo chown runner ~/Library/Preferences/com.apple.universalaccess.plist; killall cfprefsd Dock; sleep 3
-          for s in arranged arrange home; do
+          for s in arranged arrange; do
             "$APP/Contents/MacOS/PocketDesk" -desktopPreview $s >/tmp/$s.log 2>&1 &
             P=$!; sleep 9; defaults read com.apple.universalaccess reduceTransparency; screencapture -x /tmp/$s.png; kill $P; sleep 1
             sips -Z 1500 -s format jpeg -s formatOptions 60 /tmp/$s.png --out /tmp/$s.jpg >/dev/null

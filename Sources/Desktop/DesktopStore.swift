@@ -1034,7 +1034,9 @@ final class DesktopStore: ObservableObject {
             size = CGSize(width: min(1180, area.width * 0.72), height: min(800, area.height * 0.88))
         case .wallpaper:
             size = CGSize(width: min(780, area.width * 0.8), height: min(520, area.height * 0.85))
-        case .notes, .about, .remotePC:
+        case .about:
+            size = CGSize(width: min(660, area.width * 0.7), height: min(600, area.height * 0.9))
+        case .notes, .remotePC:
             size = CGSize(width: min(560, area.width * 0.6), height: min(440, area.height * 0.8))
         }
         let cascade = CGFloat(windows.count % 6) * 28
