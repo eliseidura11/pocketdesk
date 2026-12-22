@@ -4,13 +4,19 @@ on:
     branches: [preview-check]
 jobs:
   gen:
-    runs-on: xcode-27
-    timeout-minutes: 10
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-26, macos-15]
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen && xcodegen --version && xcodegen generate && find PocketDesk.xcodeproj Config -type f
+      - run: ls -d /Applications/Xcode*; brew install xcodegen && xcodegen --version && xcodegen generate && find PocketDesk.xcodeproj Config -type f
       - run: |
-          set -o pipefail
-          xcodebuild -project PocketDesk.xcodeproj -scheme PocketDesk -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD" 
-          A=build/Build/Products/Release-iphoneos/PocketDesk.app; ls $A; plutil -p $A/Info.plist | grep -E "Version|Photo"
           tar czf /tmp/p.tgz PocketDesk.xcodeproj Config; base64 -b 3000 -i /tmp/p.tgz | sed "s/^/B64 proj /"
+          X=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | tail -1); echo "X27=$X"
+          [ -n "$X" ] && sudo xcode-select -s "$X"
+          xcodebuild -version; xcodebuild -list -project PocketDesk.xcodeproj
+          xcodebuild -project PocketDesk.xcodeproj -scheme PocketDesk -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -E "error:|BUILD" | sort -u
+          A=build/Build/Products/Release-iphoneos/PocketDesk.app; ls $A; plutil -p $A/Info.plist | grep -E "Version|Photo"
