@@ -12,7 +12,7 @@ final class IconStore: ObservableObject {
     private let maxAge: TimeInterval = 14 * 24 * 3600
 
     private let folder: URL = {
-        let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("AppIcons")
+        let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("AppIcons2")
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }()
@@ -29,22 +29,31 @@ final class IconStore: ObservableObject {
         guard !stale.isEmpty else { return }
         loading.formUnion(stale.map(\.id))
         Task {
-            let artwork = await Self.appStoreArtwork(stale.compactMap { Catalog.bundleIDs[$0.id] })
-            await withTaskGroup(of: (String, Data?).self) { group in
+            // App Store poate să nu răspundă din prima; iconița oficială are prioritate.
+            let bundles = stale.compactMap { Catalog.bundleIDs[$0.id] }
+            var artwork: [String: URL] = [:]
+            for attempt in 0..<4 where artwork.isEmpty && !bundles.isEmpty {
+                if attempt > 0 { try? await Task.sleep(for: .seconds(attempt * 2)) }
+                artwork = await Self.appStoreArtwork(bundles)
+            }
+            await withTaskGroup(of: (String, Data?, Bool).self) { group in
                 for app in stale {
                     let id = app.id, page = Catalog.iconPages[app.id] ?? app.url
                     let store = app.iconURL ?? Catalog.bundleIDs[id].flatMap { artwork[$0] }
+                    let expectsStore = app.iconURL != nil || Catalog.bundleIDs[id] != nil
                     group.addTask {
-                        if let store, let data = await Self.imageData(store) { return (id, data) }
-                        guard let page else { return (id, nil) }
-                        return (id, await Self.siteIcon(page))
+                        if let store, let data = await Self.imageData(store) { return (id, data, true) }
+                        guard let page else { return (id, nil, false) }
+                        return (id, await Self.siteIcon(page), !expectsStore)
                     }
                 }
-                for await (id, data) in group {
+                for await (id, data, isOfficial) in group {
                     loading.remove(id)
                     guard let data, let image = UIImage(data: data) else { continue }
+                    // Varianta de rezervă ține doar până la următoarea pornire și nu înlocuiește una oficială.
+                    guard isOfficial || images[id] == nil else { continue }
                     images[id] = image
-                    try? data.write(to: file(id))
+                    if isOfficial { try? data.write(to: file(id)) }
                 }
             }
         }

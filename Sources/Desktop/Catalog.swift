@@ -86,9 +86,6 @@ enum Catalog {
         web("maps", "Google Maps", "map.fill", 0x34A06B, "https://www.google.com/maps", .social),
     ]
 
-    /// Pictogramele fixe din Dock, în ordine.
-    static let dockIDs = ["browser", "photos", "outlook", "teams", "lightroom", "vscode", "youtube", "files", "settings"]
-
     static let launchpad = DockApp(id: "launchpad", name: "Biblioteca de aplicații", symbol: "square.grid.3x3.fill",
                                    color: hex(0x6B7280), url: nil, kind: .launchpad)
     /// Iconițe oficiale publicate în altă parte decât pe pagina aplicației.
@@ -182,20 +179,58 @@ struct LaunchpadLayout {
     }
 }
 
-/// Ecranul principal: iconițele care nu sunt în Dock, direct pe fundal.
+/// Grila ecranului principal. Iconițele stau unde le-a pus utilizatorul; celelalte ocupă locurile libere.
 @MainActor
 struct HomeLayout {
+    let columns: Int
+    let capacity: Int
+    let cell: CGSize
+    let origin: CGPoint
     private(set) var items: [LaunchpadLayout.Item] = []
+    private(set) var slots: [String: Int] = [:]
 
-    init(apps: [DockApp], top: CGFloat, iconSize: CGFloat, screen: CGSize) {
-        let columns = max(4, min(12, Int(screen.width * 0.82 / (iconSize + 86))))
-        let cell = CGSize(width: screen.width * 0.82 / CGFloat(columns), height: iconSize + 50)
-        let left = screen.width * 0.09
-        let rows = max(0, Int((Layout.dockFrame(count: 1, screen: screen).minY - top) / cell.height))
-        for (index, app) in apps.prefix(rows * columns).enumerated() {
-            let origin = CGPoint(x: left + CGFloat(index % columns) * cell.width,
-                                 y: top + CGFloat(index / columns) * cell.height)
-            items.append(.init(app: app, frame: CGRect(origin: origin, size: cell)))
+    init(apps: [DockApp], placed: [String: Int], top: CGFloat, iconSize: CGFloat, screen: CGSize) {
+        columns = max(4, min(12, Int(screen.width * 0.82 / (iconSize + 86))))
+        cell = CGSize(width: screen.width * 0.82 / CGFloat(columns), height: iconSize + 50)
+        origin = CGPoint(x: screen.width * 0.09, y: top)
+        capacity = columns * max(0, Int((Layout.dockFrame(count: 1, screen: screen).minY - top) / cell.height))
+
+        var taken: Set<Int> = []
+        for app in apps {
+            if let slot = placed[app.id], (0..<capacity).contains(slot), taken.insert(slot).inserted { slots[app.id] = slot }
         }
+        var next = 0
+        for app in apps where slots[app.id] == nil {
+            while taken.contains(next) { next += 1 }
+            guard next < capacity else { break }
+            taken.insert(next)
+            slots[app.id] = next
+        }
+        for app in apps {
+            if let slot = slots[app.id] { items.append(.init(app: app, frame: frame(slot))) }
+        }
+    }
+
+    func frame(_ slot: Int) -> CGRect {
+        CGRect(x: origin.x + CGFloat(slot % columns) * cell.width, y: origin.y + CGFloat(slot / columns) * cell.height,
+               width: cell.width, height: cell.height)
+    }
+
+    func slot(at p: CGPoint) -> Int? {
+        let column = Int(((p.x - origin.x) / cell.width).rounded(.down)), row = Int(((p.y - origin.y) / cell.height).rounded(.down))
+        guard (0..<columns).contains(column), row >= 0, row * columns + column < capacity else { return nil }
+        return row * columns + column
+    }
+
+    /// Pune iconița pe un loc. Dacă e ocupat, vecinele se dau la o parte până la primul loc gol.
+    static func insert(_ id: String, at target: Int, into slots: [String: Int], capacity: Int) -> [String: Int] {
+        var bySlot = Dictionary(slots.filter { $0.key != id }.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
+        if let gap = (target..<max(target, capacity)).first(where: { bySlot[$0] == nil }) {
+            for slot in stride(from: gap, to: target, by: -1) { bySlot[slot] = bySlot[slot - 1] }
+        } else if let gap = (0..<target).last(where: { bySlot[$0] == nil }) {
+            for slot in gap..<target { bySlot[slot] = bySlot[slot + 1] }
+        }
+        bySlot[target] = id
+        return Dictionary(bySlot.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
     }
 }

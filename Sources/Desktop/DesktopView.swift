@@ -65,6 +65,9 @@ struct DesktopView: View {
                 if let menu = store.menu {
                     MenuOverlay(menu: menu, pointer: store.pointer).zIndex(1_000_000_003)
                 }
+                if let app = store.draggedApp {
+                    DraggedIcon(app: app, pointer: store.pointer).zIndex(1_000_000_004)
+                }
                 if let toast = store.toast {
                     ToastView(text: toast).zIndex(1_000_000_004)
                 }
@@ -223,6 +226,7 @@ struct AboutContent: View {
         Tip(symbol: "arrow.up.and.down", text: "Două degete: scroll"),
         Tip(symbol: "hand.draw", text: "Ține apăsat și trage: mută fereastra din bara de titlu, redimensionează din colț sau trage slidere în pagini"),
         Tip(symbol: "cursorarrow.click.2", text: "Atinge cu două degete: click dreapta"),
+        Tip(symbol: "apps.iphone", text: "Ține apăsat pe o iconiță și trage: o așezi pe ecran sau în Dock"),
         Tip(symbol: "rectangle.split.2x1", text: "Trage o fereastră în marginea ecranului ca să o lipești"),
         Tip(symbol: "gearshape", text: "Setări: ecran, sunet, conexiune, widget-uri și scurtături"),
         Tip(symbol: "pin", text: "Butonul cu pioneză de pe telefon adaugă pagina curentă la aplicații"),
@@ -259,9 +263,24 @@ struct HomeScreenView: View {
             ForEach(store.homeLayout.items) { item in
                 LabeledIcon(app: item.app, size: Preferences.shared.values.iconSize, showsLabel: Preferences.shared.values.labels, hovered: item.frame.contains(pointer.position))
                     .frame(width: item.frame.width, height: item.frame.height, alignment: .top)
+                    .opacity(store.iconDrag?.id == item.app.id ? 0.3 : 1)
                     .offset(x: item.frame.minX, y: item.frame.minY)
+                    .animation(.spring(response: 0.34, dampingFraction: 1), value: item.frame)
             }
         }
+    }
+}
+
+/// Iconița trasă, sub cursor.
+struct DraggedIcon: View {
+    let app: DockApp
+    @ObservedObject var pointer: PointerState
+
+    var body: some View {
+        let size = Preferences.shared.values.iconSize * 1.12
+        AppIcon(app: app, size: size)
+            .shadow(color: .black.opacity(0.4), radius: 18, y: 10)
+            .offset(x: pointer.position.x - size / 2, y: pointer.position.y - size / 2)
     }
 }
 
@@ -302,9 +321,10 @@ struct DockView: View {
                 .frame(width: dock.width, height: dock.height)
                 .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
                 .offset(x: dock.minX, y: dock.minY)
+                .animation(.spring(response: 0.34, dampingFraction: 1), value: dock)
 
             // Linia dintre aplicațiile fixe și cele deschise recent.
-            let divider = Layout.dockItemFrame(index: Catalog.dockIDs.count, count: apps.count, screen: screen)
+            let divider = Layout.dockItemFrame(index: store.pinnedDock.count, count: apps.count, screen: screen)
             Capsule()
                 .fill(.white.opacity(0.3))
                 .frame(width: 1, height: 44)
@@ -316,7 +336,9 @@ struct DockView: View {
                 AppIcon(app: app, size: Layout.dockIcon)
                     .scaleEffect(hovered ? 1.1 : 1)
                     .animation(.spring(response: 0.25, dampingFraction: 0.7), value: hovered)
+                    .opacity(store.iconDrag?.id == app.id ? 0.3 : 1)
                     .offset(x: frame.minX, y: frame.minY)
+                    .animation(.spring(response: 0.34, dampingFraction: 1), value: frame)
             }
         }
         .frame(width: screen.width, height: screen.height, alignment: .topLeading)

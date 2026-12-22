@@ -123,6 +123,33 @@ enum DesktopPreview {
                 store.beginDrag()
                 for _ in 0..<12 { store.dragMoved(by: CGPoint(x: 60, y: 12)) }
             }
+        case "arrange", "arranged":
+            Preferences.shared.update { $0.home = [:]; $0.dock = PrefValues().dock }
+            func home(_ id: String) -> CGPoint {
+                let frame = store.homeLayout.items.first { $0.app.id == id }?.frame ?? .zero
+                return CGPoint(x: frame.midX, y: frame.minY + 40)
+            }
+            func docked(_ index: Int) -> CGPoint {
+                let frame = Layout.dockItemFrame(index: index, count: store.dockApps.count, screen: store.screenSize)
+                return CGPoint(x: frame.midX, y: frame.midY)
+            }
+            // Trage în pași mici, ca un deget.
+            func drag(_ from: CGPoint, _ to: CGPoint, release: Bool = true) {
+                store.pointer.position = from
+                store.beginDrag()
+                let step = CGPoint(x: (to.x - from.x) / 40 / store.sensitivity, y: (to.y - from.y) / 40 / store.sensitivity)
+                for _ in 0..<40 { store.dragMoved(by: step) }
+                if release { store.endDrag() }
+            }
+            let grid = store.homeLayout
+            let corner = grid.frame(grid.capacity - 1)
+            drag(home("lichess"), CGPoint(x: corner.midX, y: corner.midY))   // loc gol
+            drag(home("figma"), docked(1))                                    // ecran -> Dock
+            drag(docked(8), home("notes"))                                    // Dock -> ecran, peste alta
+            drag(docked(0), docked(3))                                        // reordonare în Dock
+            let order = store.homeLayout.slots.sorted { $0.value < $1.value }.map { "\($0.value):\($0.key)" }
+            FileHandle.standardError.write(Data("ARR \(store.pinnedDock.map(\.id)) \(order)\n".utf8))
+            if state == "arrange" { drag(home("claude"), docked(5), release: false) }
         case "full":
             if let app = Catalog.app("lichess") { store.activate(app: app) }
             if let id = store.focusedID { store.toggleFullscreen(id) }
