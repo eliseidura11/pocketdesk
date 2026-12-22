@@ -147,7 +147,8 @@ enum DesktopPreview {
             drag(home("figma"), docked(1))                                    // ecran -> Dock
             drag(docked(8), home("notes"))                                    // Dock -> ecran, peste alta
             drag(docked(0), docked(3))                                        // reordonare în Dock
-            print("ARR", store.pinnedDock.map(\.id), store.homeLayout.slots.sorted { $0.value < $1.value }.map { "\($0.value):\($0.key)" })
+            let order = store.homeLayout.slots.sorted { $0.value < $1.value }.map { "\($0.value):\($0.key)" }
+            FileHandle.standardError.write(Data("ARR \(store.pinnedDock.map(\.id)) \(order)\n".utf8))
             if state == "arrange" { drag(home("claude"), docked(5), release: false) }
         case "full":
             if let app = Catalog.app("lichess") { store.activate(app: app) }
