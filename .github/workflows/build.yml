@@ -12,12 +12,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Instalează XcodeGen
-        run: brew install xcodegen
-
-      - name: Generează proiectul Xcode
-        run: xcodegen generate
-
       - name: Compilează (fără semnătură)
         run: |
           set -o pipefail

@@ -28,10 +28,14 @@ Un „mini Mac” pe iPhone, în stilul Samsung DeX. Conectezi iPhone-ul la un m
 | Ține apăsat ~0,35 s, apoi trage | Mută fereastra (din bara de titlu) sau o redimensionează (din colțul dreapta-jos) |
 | Butoanele roșu, galben și verde | Închide, minimizează, maximizează |
 
+## Cu un Mac și Xcode 27
+
+În Xcode: **Integrate → Clone…**, lipește `https://github.com/eliseidura11/pocketdesk`, alege-ți contul la **Signing & Capabilities → Team**, selectează iPhone-ul și apasă **Run**. Pentru o versiune nouă: **Integrate → Pull…**, apoi **Run**.
+
 ## Compilare fără Mac (GitHub Actions)
 
 1. Creează un repo nou pe GitHub și urcă în el conținutul acestui folder.
-2. La fiecare push pe `main`, workflow-ul `.github/workflows/build.yml` rulează pe un Mac cu Xcode 27 găzduit de GitHub. Generează proiectul cu XcodeGen și produce `PocketDesk-unsigned.ipa`.
+2. La fiecare push pe `main`, workflow-ul `.github/workflows/build.yml` rulează pe un Mac cu Xcode 27 găzduit de GitHub. Compilează proiectul și produce `PocketDesk-unsigned.ipa`.
 3. Deschide **Actions → Build IPA → ultimul run → Artifacts** și descarcă `PocketDesk-unsigned-ipa`.
 
 Într-un repo **public**, minutele de macOS sunt gratuite. Într-un repo privat se consumă din cota lunară, iar un minut de macOS contează de 10 ori mai mult decât unul de Linux.
@@ -63,7 +67,9 @@ Cu un Apple ID gratuit, aplicația expiră după 7 zile și trebuie reinstalată
 ## Structură
 
 ```
-project.yml                  # proiect XcodeGen (Xcode project-ul se generează)
+PocketDesk.xcodeproj          # proiectul, gata de deschis în Xcode
+project.yml                  # sursa proiectului (XcodeGen), doar pentru schimbări de setări
+Config/                      # versiunea și Info.plist
 Sources/App/                 # AppDelegate, scenele telefon + monitor
 Sources/Desktop/             # modelul, starea, desktopul desenat, suportul web
 Sources/System/              # setări, fișiere, informații despre telefon, mouse
